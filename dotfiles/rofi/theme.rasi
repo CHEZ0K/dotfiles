@@ -39,6 +39,7 @@ entry {
 }
 
 listview {
+    lines: 13;
     spacing: 5px;
     scrollbar: false;
 }

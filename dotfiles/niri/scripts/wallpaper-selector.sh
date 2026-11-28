@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Unified wallpaper selector for Hyprland – Serpantinum Coverflow UI, Images & Wallpaper Engine 3D/Video Scenes
+# Unified wallpaper selector for Niri – Serpantinum Coverflow UI, Images & Optimized 720p30 Video Wallpapers
 
 set -u
 
@@ -10,23 +10,23 @@ WALLPAPER_DIR="${WALLPAPER_DIR:-$HOME/67}"
 CACHE_ROOT="${CACHE_ROOT:-$HOME/.cache/hypr}"
 PREVIEW_DIR="${PREVIEW_DIR:-$CACHE_ROOT/wallpaper_previews}"
 VIDEO_CACHE_DIR="${VIDEO_CACHE_DIR:-$CACHE_ROOT/video_wallpapers}"
+VIDEO_MAP_FILE="${VIDEO_MAP_FILE:-$CACHE_ROOT/video_map.tsv}"
+CURRENT_TARGET_FILE="${CURRENT_TARGET_FILE:-$CACHE_ROOT/current_wallpaper_target}"
+LOCK_FILE="${LOCK_FILE:-$CACHE_ROOT/wallpaper_selector.lock}"
 INDEX_FILE="${INDEX_FILE:-$HOME/.wallpaper_index}"
-WPE_MAP_FILE="${WPE_MAP_FILE:-$CACHE_ROOT/wpe_map.txt}"
-STEAM_WE_DIR="${STEAM_WE_DIR:-$HOME/.local/share/Steam/steamapps/common/wallpaper_engine}"
-STEAM_ASSETS_DIR="$STEAM_WE_DIR/assets"
-STEAM_WORKSHOP_DIR="${STEAM_WORKSHOP_DIR:-$HOME/.local/share/Steam/steamapps/workshop/content/431960}"
 
-DISPLAY_NAME="${DISPLAY_NAME:-$(niri msg --json outputs 2>/dev/null | jq -r '.[0].name // empty' 2>/dev/null || echo 'eDP-1')}"
+DISPLAY_NAME="${DISPLAY_NAME:-$(niri msg --json outputs 2>/dev/null | jq -r 'keys[0] // empty' 2>/dev/null || echo 'eDP-1')}"
 DISPLAY_NAME="${DISPLAY_NAME:-eDP-1}"
-TARGET_RES="${TARGET_RES:-1920x1080}"
-TARGET_FPS="${TARGET_FPS:-$(niri msg --json outputs 2>/dev/null | jq -r '.[0].refreshRate | floor // empty' 2>/dev/null || echo '60')}"
+TARGET_RES="${TARGET_RES:-1280x720}"
 TARGET_FPS="${TARGET_FPS:-60}"
 MAX_JOBS="${MAX_JOBS:-4}"
 DONE_FLAG="$PREVIEW_DIR/.done"
-PICKER_DIR="$HOME/.config/hypr/scripts/wallpaper-picker"
+PICKER_DIR="$HOME/.config/niri/scripts/wallpaper-picker"
 WAL_JSON="$HOME/.cache/wal/colors.json"
 WAYBAR_CSS="$HOME/.cache/wal/colors-waybar.css"
 HYPR_CONF="$HOME/.config/hypr/hyprland.conf"
+
+MPV_OPT_FLAGS="no-config hwdec=vaapi profile=fast gpu-dumb-mode=yes scale=bilinear dscale=bilinear cscale=bilinear panscan=1.0 no-audio no-sub no-osc no-osd-bar term-status-msg= cache=no demuxer-max-bytes=4MiB demuxer-max-back-bytes=1MiB vd-lavc-threads=1 loop-file=inf"
 
 mkdir -p "$PREVIEW_DIR" "$VIDEO_CACHE_DIR" "$PREVIEW_DIR/colors_markers"
 
@@ -38,165 +38,235 @@ require_cmd() {
   command -v "$1" >/dev/null 2>&1 || { err "Missing required command: $1"; exit 1; }
 }
 
+is_video_ext() {
+  case "${1,,}" in
+    mp4|webm|mkv|mov|avi|m4v|flv|wmv|ts|m2ts|mts|ogv|3gp|mpg|mpeg|vob|rmvb|asf) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
 get_file_list() {
   find "$WALLPAPER_DIR" -type f \( \
     -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.png' -o \
     -iname '*.webp' -o -iname '*.gif' -o \
-    -iname '*.mp4' -o -iname '*.webm' -o -iname '*.mkv' \
+    -iname '*.mp4' -o -iname '*.webm' -o -iname '*.mkv' -o \
+    -iname '*.mov' -o -iname '*.avi' -o -iname '*.m4v' -o \
+    -iname '*.flv' -o -iname '*.wmv' -o -iname '*.ts' -o \
+    -iname '*.m2ts' -o -iname '*.mts' -o -iname '*.ogv' -o \
+    -iname '*.3gp' -o -iname '*.mpg' -o -iname '*.mpeg' -o \
+    -iname '*.vob' -o -iname '*.rmvb' -o -iname '*.asf' \
   \) | sort
 }
 
-sync_wpe_projects() {
-  local we_default="$STEAM_WE_DIR/projects/defaultprojects"
-  local color_dir="$PREVIEW_DIR/colors_markers"
-  local map_tmp
-  map_tmp=$(mktemp)
-
-  # Broken legacy projects to exclude
-  local broken="arsenal demon_core fantasticcar neon_sunset ricepod dna_fragment sheep techno audiophile corsair_collection corsair_o_tron"
-
-  # 1. Scan default projects
-  if [[ -d "$we_default" ]]; then
-    for p in "$we_default"/*; do
-      [[ -d "$p" && -f "$p/project.json" ]] || continue
-      local pname
-      pname="$(basename "$p")"
-      [[ " $broken " =~ " $pname " ]] && continue
-
-      local prev_file=""
-      for candidate in "$p/preview.jpg" "$p/preview.png" "$p/preview.gif"; do
-        if [[ -f "$candidate" ]]; then prev_file="$candidate"; break; fi
-      done
-      [[ -n "$prev_file" ]] || continue
-
-      local thumb_name="WPE_${pname}.jpg"
-      local thumb_path="$PREVIEW_DIR/$thumb_name"
-      printf '%s|%s|%s\n' "$thumb_name" "$p" "$prev_file" >> "$map_tmp"
-
-      if [[ ! -f "$thumb_path" ]]; then
-        if command -v magick >/dev/null 2>&1; then
-          magick "${prev_file}[0]" -quiet -filter Lanczos -resize x720 -quality 95 "$thumb_path" || true
-        fi
-      fi
-
-      if [[ -f "$thumb_path" ]]; then
-        local marker_pattern="$color_dir/${thumb_name}_HEX_*"
-        if ! compgen -G "$marker_pattern" >/dev/null; then
-          local hex=""
-          if command -v magick >/dev/null 2>&1; then
-            hex="$(magick "$thumb_path" -modulate 100,200 -resize "1x1^" -gravity center -extent 1x1 -depth 8 -format "%[hex:p{0,0}]" info:- 2>/dev/null | grep -oE '[0-9A-Fa-f]{6}' | head -n 1)"
-          fi
-          [[ -n "$hex" ]] && touch "$color_dir/${thumb_name}_HEX_$hex" 2>/dev/null || true
-        fi
-      fi
-    done
-  fi
-
-  # 2. Scan workshop projects
-  if [[ -d "$STEAM_WORKSHOP_DIR" ]]; then
-    for p in "$STEAM_WORKSHOP_DIR"/*; do
-      [[ -d "$p" && -f "$p/project.json" ]] || continue
-      local pname
-      pname="$(basename "$p")"
-      local prev_file=""
-      for candidate in "$p/preview.jpg" "$p/preview.png" "$p/preview.gif"; do
-        if [[ -f "$candidate" ]]; then prev_file="$candidate"; break; fi
-      done
-      [[ -n "$prev_file" ]] || continue
-
-      local thumb_name="WPE_${pname}.jpg"
-      local thumb_path="$PREVIEW_DIR/$thumb_name"
-      printf '%s|%s|%s\n' "$thumb_name" "$p" "$prev_file" >> "$map_tmp"
-
-      if [[ ! -f "$thumb_path" ]]; then
-        if command -v magick >/dev/null 2>&1; then
-          magick "${prev_file}[0]" -quiet -filter Lanczos -resize x720 -quality 95 "$thumb_path" || true
-        fi
-      fi
-
-      if [[ -f "$thumb_path" ]]; then
-        local marker_pattern="$color_dir/${thumb_name}_HEX_*"
-        if ! compgen -G "$marker_pattern" >/dev/null; then
-          local hex=""
-          if command -v magick >/dev/null 2>&1; then
-            hex="$(magick "$thumb_path" -modulate 100,200 -resize "1x1^" -gravity center -extent 1x1 -depth 8 -format "%[hex:p{0,0}]" info:- 2>/dev/null | grep -oE '[0-9A-Fa-f]{6}' | head -n 1)"
-          fi
-          [[ -n "$hex" ]] && touch "$color_dir/${thumb_name}_HEX_$hex" 2>/dev/null || true
-        fi
-      fi
-    done
-  fi
-
-  mv "$map_tmp" "$WPE_MAP_FILE" 2>/dev/null || true
+video_safe_key() {
+  local file="$1"
+  local rel="${file#"$WALLPAPER_DIR"/}"
+  printf '%s' "${rel//\//__}"
 }
 
-create_preview() {
-  local file="$1"
-  local base ext preview color_dir hex
-  base="$(basename "$file")"
-  ext="${base##*.}"
-  color_dir="$PREVIEW_DIR/colors_markers"
+cleanup_legacy_wpe() {
+  rm -f "$CACHE_ROOT/wpe_map.txt" 2>/dev/null || true
+  rm -f "$PREVIEW_DIR"/WPE_*.jpg 2>/dev/null || true
+  rm -f "$PREVIEW_DIR/colors_markers"/WPE_* 2>/dev/null || true
+  # Remove broken legacy non-jpg video previews (e.g. 000_lockscreen.mp4)
+  find "$PREVIEW_DIR" -maxdepth 1 -type f -name '000_*' ! -name '*.jpg' -delete 2>/dev/null || true
+}
 
-  case "${ext,,}" in
-    mp4|webm|mkv)
-      preview="$PREVIEW_DIR/000_${base}"
-      if [[ ! -f "$preview" || "$file" -nt "$preview" ]]; then
-        ffmpeg -y -nostdin -loglevel error -ss 5 -i "$file" -frames:v 1 -q:v 1 \
-          -vf 'scale=-1:720:flags=lanczos' "$preview" || return 1
-      fi
-      ;;
-    jpg|jpeg|png|webp|gif)
-      preview="$PREVIEW_DIR/${base}"
-      if [[ ! -f "$preview" || "$file" -nt "$preview" ]]; then
-        if command -v magick >/dev/null 2>&1; then
-          magick "${file}[0]" -quiet -filter Lanczos -resize x720 -quality 95 "$preview" || return 1
-        elif command -v convert >/dev/null 2>&1; then
-          convert "${file}[0]" -quiet -filter Lanczos -resize x720 -quality 95 "$preview" || return 1
-        fi
-      fi
-      ;;
-    *) return 1 ;;
-  esac
+extract_color_marker() {
+  local preview="$1"
+  local marker_key="$2"
+  local color_dir="$PREVIEW_DIR/colors_markers"
+  [[ -f "$preview" ]] || return 0
 
-  if [[ -f "$preview" ]]; then
-    local marker_pattern="$color_dir/${base}_HEX_*"
-    if ! compgen -G "$marker_pattern" >/dev/null || [[ "$preview" -nt $(compgen -G "$marker_pattern" | head -n 1) ]]; then
-      rm -f $color_dir/${base}_HEX_* 2>/dev/null || true
-      if command -v magick >/dev/null 2>&1; then
-        hex="$(magick "$preview" -modulate 100,200 -resize "1x1^" -gravity center -extent 1x1 -depth 8 -format "%[hex:p{0,0}]" info:- 2>/dev/null | grep -oE '[0-9A-Fa-f]{6}' | head -n 1)"
-      elif command -v convert >/dev/null 2>&1; then
-        hex="$(convert "$preview" -modulate 100,200 -resize "1x1^" -gravity center -extent 1x1 -depth 8 -format "%[hex:p{0,0}]" info:- 2>/dev/null | grep -oE '[0-9A-Fa-f]{6}' | head -n 1)"
-      fi
-      if [[ -n "$hex" ]]; then
-        touch "$color_dir/${base}_HEX_$hex" 2>/dev/null || true
-      fi
+  local existing
+  existing="$(compgen -G "$color_dir/${marker_key}_HEX_*" | head -n 1 || true)"
+  if [[ -z "$existing" || "$preview" -nt "$existing" ]]; then
+    rm -f "$color_dir/${marker_key}_HEX_"* 2>/dev/null || true
+    local hex=""
+    if command -v magick >/dev/null 2>&1; then
+      hex="$(magick "$preview" -modulate 100,200 -resize "1x1^" -gravity center -extent 1x1 -depth 8 -format "%[hex:p{0,0}]" info:- 2>/dev/null | grep -oE '[0-9A-Fa-f]{6}' | head -n 1 || true)"
+    elif command -v convert >/dev/null 2>&1; then
+      hex="$(convert "$preview" -modulate 100,200 -resize "1x1^" -gravity center -extent 1x1 -depth 8 -format "%[hex:p{0,0}]" info:- 2>/dev/null | grep -oE '[0-9A-Fa-f]{6}' | head -n 1 || true)"
+    fi
+    if [[ -n "$hex" ]]; then
+      touch "$color_dir/${marker_key}_HEX_${hex}" 2>/dev/null || true
     fi
   fi
+}
+
+optimize_video() {
+  local src="$1"
+  local dst="$2"
+  local tmp_dst="${dst}.tmp.mp4"
+
+  local probe w h r_fps fps_val=30
+  probe="$(ffprobe -v error -select_streams v:0 -show_entries stream=width,height,r_frame_rate -of csv=p=0:s='|' "$src" 2>/dev/null | head -n 1 || true)"
+  IFS='|' read -r w h r_fps <<< "$probe"
+  w="${w:-0}"
+  h="${h:-0}"
+
+  if [[ -n "${r_fps:-}" ]]; then
+    fps_val="$(awk -F'/' '{ if ($2+0 > 0) printf "%.2f", $1/$2; else print $1+0 }' <<< "$r_fps" 2>/dev/null || echo 30)"
+  fi
+
+  local scale_vf
+  if (( w > 0 && h > 0 )); then
+    if (( h > w )); then
+      if (( h > 720 )); then
+        scale_vf="scale=-2:720:flags=lanczos"
+      else
+        scale_vf="scale=trunc(iw/2)*2:trunc(ih/2)*2"
+      fi
+    else
+      if (( w > 1280 || h > 720 )); then
+        scale_vf="scale=1280:720:force_original_aspect_ratio=increase:flags=lanczos,crop=1280:720"
+      else
+        scale_vf="scale=trunc(iw/2)*2:trunc(ih/2)*2"
+      fi
+    fi
+  else
+    scale_vf="scale=1280:720:force_original_aspect_ratio=increase:flags=lanczos,crop=1280:720"
+  fi
+
+  local vf="$scale_vf"
+  if awk -v f="$fps_val" 'BEGIN { exit !(f > 30.5 || f <= 0) }'; then
+    vf="${vf},fps=30"
+  fi
+
+  rm -f "$tmp_dst" 2>/dev/null || true
+  if nice -n 10 ffmpeg -y -nostdin -loglevel error \
+    -i "$src" -map 0:v:0 -an -sn -dn \
+    -vf "$vf" \
+    -c:v libx264 -pix_fmt yuv420p -profile:v high -level:v 4.0 \
+    -refs 2 -g 60 -crf 23 -preset fast -movflags +faststart \
+    "$tmp_dst"; then
+    mv -f "$tmp_dst" "$dst"
+    return 0
+  else
+    rm -f "$tmp_dst" 2>/dev/null || true
+    return 1
+  fi
+}
+
+create_video_assets() {
+  local file="$1"
+  local safe_key="$2"
+  local opt_video="$VIDEO_CACHE_DIR/${safe_key}.opt.mp4"
+  local preview="$PREVIEW_DIR/000_${safe_key}.jpg"
+  local preview_base="000_${safe_key}.jpg"
+
+  if [[ ! -f "$opt_video" || "$file" -nt "$opt_video" ]]; then
+    log "▶ Optimizing video to 720p<=30fps cache: $(basename "$file")"
+    optimize_video "$file" "$opt_video" || return 1
+  fi
+
+  if [[ ! -f "$preview" || "$opt_video" -nt "$preview" ]]; then
+    if ! ffmpeg -y -nostdin -loglevel error -ss 2 -i "$opt_video" -frames:v 1 -q:v 2 \
+      -vf 'scale=-2:720:flags=lanczos' "$preview" 2>/dev/null || [[ ! -s "$preview" ]]; then
+      ffmpeg -y -nostdin -loglevel error -ss 0 -i "$opt_video" -frames:v 1 -q:v 2 \
+        -vf 'scale=-2:720:flags=lanczos' "$preview" || return 1
+    fi
+  fi
+
+  extract_color_marker "$preview" "$preview_base"
+}
+
+create_image_preview() {
+  local file="$1"
+  local base preview
+  base="$(basename "$file")"
+  preview="$PREVIEW_DIR/${base}"
+
+  if [[ ! -f "$preview" || "$file" -nt "$preview" ]]; then
+    if command -v magick >/dev/null 2>&1; then
+      magick "${file}[0]" -quiet -filter Lanczos -resize x720 -quality 95 "$preview" || return 1
+    elif command -v convert >/dev/null 2>&1; then
+      convert "${file}[0]" -quiet -filter Lanczos -resize x720 -quality 95 "$preview" || return 1
+    fi
+  fi
+
+  extract_color_marker "$preview" "$base"
 }
 
 generate_previews() {
-  sync_wpe_projects
+  exec 9>"$LOCK_FILE"
+  flock 9
+
+  cleanup_legacy_wpe
   mapfile -t files < <(get_file_list)
 
-  local to_generate=()
+  local map_tmp
+  map_tmp="$(mktemp "${VIDEO_MAP_FILE}.tmp.XXXXXX")"
+
+  local videos_to_process=()
+  local images_to_process=()
+  declare -A active_video_previews=()
+  declare -A active_opt_videos=()
+
   for f in "${files[@]}"; do
-    local base="$(basename "$f")"
-    local ext="${base##*.}"
-    local prev
-    case "${ext,,}" in
-      mp4|webm|mkv) prev="$PREVIEW_DIR/000_${base}" ;;
-      *)            prev="$PREVIEW_DIR/${base}" ;;
-    esac
-    if [[ ! -f "$prev" || "$f" -nt "$prev" ]]; then
-      to_generate+=("$f")
+    local base ext
+    base="$(basename "$f")"
+    ext="${base##*.}"
+    if is_video_ext "$ext"; then
+      local safe_key opt_video prev prev_base
+      safe_key="$(video_safe_key "$f")"
+      opt_video="$VIDEO_CACHE_DIR/${safe_key}.opt.mp4"
+      prev_base="000_${safe_key}.jpg"
+      prev="$PREVIEW_DIR/$prev_base"
+
+      active_video_previews["$prev_base"]=1
+      active_opt_videos["${safe_key}.opt.mp4"]=1
+      printf '%s\t%s\t%s\t%s\n' "$prev_base" "$f" "$opt_video" "$prev" >> "$map_tmp"
+
+      if [[ ! -f "$opt_video" || "$f" -nt "$opt_video" || ! -f "$prev" || "$opt_video" -nt "$prev" ]]; then
+        videos_to_process+=("${f}|${safe_key}")
+      else
+        extract_color_marker "$prev" "$prev_base"
+      fi
+    else
+      local prev="$PREVIEW_DIR/${base}"
+      if [[ ! -f "$prev" || "$f" -nt "$prev" ]]; then
+        images_to_process+=("$f")
+      fi
     fi
   done
 
-  if (( ${#to_generate[@]} > 0 )); then
-    log "▶ Generating previews & color markers (${#to_generate[@]} new/updated)..."
+  mv -f "$map_tmp" "$VIDEO_MAP_FILE"
+
+  # Prune cached videos & previews whose source videos were removed from WALLPAPER_DIR
+  for p in "$PREVIEW_DIR"/000_*.jpg; do
+    [[ -e "$p" ]] || continue
+    local pbase
+    pbase="$(basename "$p")"
+    if [[ -z "${active_video_previews[$pbase]+x}" ]]; then
+      rm -f "$p" "$PREVIEW_DIR/colors_markers/${pbase}_HEX_"* 2>/dev/null || true
+    fi
+  done
+  for v in "$VIDEO_CACHE_DIR"/*.opt.mp4; do
+    [[ -e "$v" ]] || continue
+    local vbase
+    vbase="$(basename "$v")"
+    if [[ -z "${active_opt_videos[$vbase]+x}" ]]; then
+      rm -f "$v" 2>/dev/null || true
+    fi
+  done
+
+  if (( ${#videos_to_process[@]} > 0 )); then
+    if command -v notify-send >/dev/null 2>&1; then
+      notify-send -a "Wallpapers" -t 4000 "Оптимизация видеообоев" "Конвертация в 720p H.264 (${#videos_to_process[@]} шт.)..." >/dev/null 2>&1 || true
+    fi
+    for item in "${videos_to_process[@]}"; do
+      local vf_file="${item%|*}"
+      local vf_key="${item##*|}"
+      create_video_assets "$vf_file" "$vf_key" || warn "Failed to optimize video: $vf_file"
+    done
+  fi
+
+  if (( ${#images_to_process[@]} > 0 )); then
+    log "▶ Generating image previews & color markers (${#images_to_process[@]} new/updated)..."
     local running=0
-    for f in "${to_generate[@]}"; do
-      create_preview "$f" &
+    for f in "${images_to_process[@]}"; do
+      create_image_preview "$f" &
       ((running+=1))
       if (( running >= MAX_JOBS )); then
         wait -n || true
@@ -207,13 +277,15 @@ generate_previews() {
   fi
 
   touch "$DONE_FLAG"
-  log "✓ Preview cache ready"
+  flock -u 9
+  exec 9>&-
+  log "✓ Preview & video cache ready"
 }
 
 stop_video_wallpapers() {
   pkill -9 -f 'linux-wallpaperengine' 2>/dev/null || true
   pkill -9 -f 'mpvpaper' 2>/dev/null || true
-  sleep 0.2
+  sleep 0.15
 }
 
 ensure_awww_daemon() {
@@ -243,6 +315,8 @@ set_image_wallpaper() {
   require_cmd awww
   ensure_awww_daemon
 
+  printf '%s\n' "$image" > "$CURRENT_TARGET_FILE"
+
   local ext="${image##*.}"
   if [[ "${ext,,}" == "gif" ]]; then
     awww img "$image" --transition-type fade --transition-duration 0.4 --transition-fps "$TARGET_FPS"
@@ -258,28 +332,23 @@ set_image_wallpaper() {
   fi
 }
 
-set_wpe_wallpaper() {
-  local proj_dir="$1"
+set_video_wallpaper() {
+  local opt_video="$1"
   local preview_img="$2"
 
-  if ! command -v linux-wallpaperengine >/dev/null 2>&1; then
-    err "linux-wallpaperengine is not installed."
-    set_image_wallpaper "$preview_img"
-    return 0
+  require_cmd mpvpaper
+  stop_video_wallpapers
+  pkill -x swaybg 2>/dev/null || true
+  pkill -9 -f 'awww-daemon' 2>/dev/null || true
+
+  printf '%s\n' "$opt_video" > "$CURRENT_TARGET_FILE"
+  if [[ -f "$preview_img" ]]; then
+    ln -sf "$preview_img" "$HOME/.cache/current_wallpaper.jpg"
   fi
 
-  ensure_dbus
-  stop_video_wallpapers
-  setsid linux-wallpaperengine \
-    --screen-root "$DISPLAY_NAME" \
-    --layer background \
-    --fps "$TARGET_FPS" \
-    --scaling fill \
-    --disable-parallax \
-    --assets-dir "$STEAM_ASSETS_DIR" \
-    "$proj_dir" >/dev/null 2>&1 &
-  sleep 0.5
-  log "✓ Wallpaper Engine Scene applied: $(basename "$proj_dir")"
+  setsid mpvpaper -f -p -a MAX -o "$MPV_OPT_FLAGS" "$DISPLAY_NAME" "$opt_video" >/dev/null 2>&1 &
+  sleep 0.2
+  log "✓ Optimized 720p VA-API video wallpaper applied: $(basename "$opt_video")"
 }
 
 update_niri_colors() {
@@ -370,6 +439,10 @@ apply_pywal_and_refresh() {
     generate_waybar_css
     generate_foot_colors
 
+    if [[ -x "$HOME/.config/niri/scripts/sync_vibepanel_cava.py" ]]; then
+      "$HOME/.config/niri/scripts/sync_vibepanel_cava.py" >/dev/null 2>&1 &
+    fi
+
     # Live-reload colors in open terminals (Foot, etc.) via OSC sequences
     if [[ -f "$HOME/.cache/wal/sequences" ]]; then
       for term in /dev/pts/[0-9]*; do
@@ -439,8 +512,12 @@ choose_wallpaper() {
 
 main() {
   require_cmd ffmpeg
+  require_cmd ffprobe
 
   generate_previews
+  if [[ "${1:-}" == "--sync-only" ]]; then
+    return 0
+  fi
 
   local selected
   selected="$(choose_wallpaper)" || {
@@ -449,49 +526,49 @@ main() {
     exit "$code"
   }
 
-  if [[ "$selected" =~ ^WPE:(.*) ]] || [[ "$(basename "$selected")" =~ ^WPE_(.*)\.jpg ]]; then
-    local wpe_thumb
-    if [[ "$selected" =~ ^WPE:(.*) ]]; then
-      wpe_thumb="${BASH_REMATCH[1]}"
-    else
-      wpe_thumb="$(basename "$selected")"
-    fi
-    local proj_dir=""
-    local prev_img=""
-
-    if [[ -f "$WPE_MAP_FILE" ]]; then
+  if [[ "$selected" =~ ^VIDEO:(.*) ]]; then
+    local video_thumb="${BASH_REMATCH[1]}"
+    local opt_video="" prev_img=""
+    if [[ -f "$VIDEO_MAP_FILE" ]]; then
       local map_line
-      map_line="$(grep -F "$wpe_thumb|" "$WPE_MAP_FILE" | head -n 1)"
-      if [[ -n "$map_line" ]]; then
-        IFS='|' read -r _thumb proj_dir prev_img <<< "$map_line"
-      fi
+      map_line="$(awk -F'\t' -v k="$video_thumb" '$1 == k { print $3 "\t" $4; exit }' "$VIDEO_MAP_FILE")"
+      IFS=$'\t' read -r opt_video prev_img <<< "$map_line"
     fi
-
-    if [[ -n "$proj_dir" && -d "$proj_dir" ]]; then
-      set_wpe_wallpaper "$proj_dir" "$prev_img"
+    if [[ -n "$opt_video" && -f "$opt_video" ]]; then
+      set_video_wallpaper "$opt_video" "$prev_img"
       apply_pywal_and_refresh "$prev_img"
-      log "🎉 Done: $(basename "$proj_dir")"
+      log "🎉 Done: $(basename "$opt_video")"
       exit 0
     fi
+    err "Cached video missing for: $video_thumb"
+    exit 1
   fi
 
   [[ -f "$selected" ]] || { err "Selected file missing: $selected"; exit 1; }
 
   local file_ext="${selected##*.}"
-  case "${file_ext,,}" in
-    mp4|webm|mkv)
-      set_wpe_wallpaper "$selected" "$PREVIEW_DIR/000_$(basename "$selected")"
-      apply_pywal_and_refresh "$PREVIEW_DIR/000_$(basename "$selected")"
-      ;;
-    jpg|jpeg|png|webp|gif)
-      set_image_wallpaper "$selected"
-      apply_pywal_and_refresh "$selected"
-      ;;
-    *)
-      err "Unsupported type: $file_ext"
-      exit 1
-      ;;
-  esac
+  if is_video_ext "$file_ext"; then
+    local safe_key opt_video prev_img
+    safe_key="$(video_safe_key "$selected")"
+    opt_video="$VIDEO_CACHE_DIR/${safe_key}.opt.mp4"
+    prev_img="$PREVIEW_DIR/000_${safe_key}.jpg"
+    if [[ ! -f "$opt_video" || ! -f "$prev_img" ]]; then
+      create_video_assets "$selected" "$safe_key" || exit 1
+    fi
+    set_video_wallpaper "$opt_video" "$prev_img"
+    apply_pywal_and_refresh "$prev_img"
+  else
+    case "${file_ext,,}" in
+      jpg|jpeg|png|webp|gif)
+        set_image_wallpaper "$selected"
+        apply_pywal_and_refresh "$selected"
+        ;;
+      *)
+        err "Unsupported type: $file_ext"
+        exit 1
+        ;;
+    esac
+  fi
 
   log "🎉 Done: $(basename "$selected")"
 }

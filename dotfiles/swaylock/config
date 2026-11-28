@@ -1,0 +1,35 @@
+# Swaylock-plugin configuration with Live Video Wallpaper
+command=/home/chezok/.config/swaylock/bg.sh
+
+ignore-empty-password
+show-failed-attempts
+
+font=SF Pro Display
+font-size=16
+
+indicator-radius=45
+indicator-thickness=6
+indicator-x-position=640
+indicator-y-position=480
+
+# Colors (Aw1ks / Catppuccin theme matching c0cffa)
+ring-color=c0cffacc
+inside-color=181825cc
+key-hl-color=fffacdff
+bs-hl-color=f38ba8ff
+line-color=00000000
+separator-color=00000000
+
+text-color=c0cffaff
+text-clear-color=c0cffaff
+ring-clear-color=a6e3a1ff
+inside-clear-color=181825cc
+
+ring-wrong-color=f38ba8ff
+inside-wrong-color=181825cc
+text-wrong-color=f38ba8ff
+
+ring-ver-color=89b4faff
+inside-ver-color=181825cc
+text-ver-color=89b4faff
+indicator-idle-visible

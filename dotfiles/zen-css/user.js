@@ -20,10 +20,10 @@ user_pref("dom.ipc.processCount.webIsolated", 1);
 user_pref("browser.tabs.remote.separatePrivilegedContentProcess", false);
 
 // --- TAB UNLOADING & SUSPENSION (Unloads inactive tabs) ---
-user_pref("browser.tabs.unloadOnLowMemory", true);
-user_pref("browser.tabs.min_inactive_duration_before_unload", 60000);
+user_pref("browser.tabs.unloadOnLowMemory", false);
+user_pref("browser.tabs.min_inactive_duration_before_unload", 1200000);
 user_pref("browser.low_commit_space_threshold_percent", 35);
-user_pref("zen.tabs.unload.enabled", true);
+user_pref("zen.tabs.unload.enabled", false);
 
 // --- CPU OPTIMIZATION & BACKGROUND THROTTLING ---
 user_pref("dom.timeout.enable_budget_timer_throttling", true);
@@ -56,5 +56,6 @@ user_pref("experiments.supported", false);
 user_pref("network.prefetch-next", false);
 user_pref("network.dns.disablePrefetch", true);
 user_pref("network.http.speculative-parallel-limit", 0);
+user_pref("browser.tabs.allow_transparent_browser", true);
 
 user_pref("toolkit.startup.max_resumed_crashes", -1);

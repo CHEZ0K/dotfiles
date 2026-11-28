@@ -7,6 +7,7 @@ export NO_AT_BRIDGE=1
 export QT_ACCESSIBILITY=0
 export TERMINAL="footclient"
 
+
 # If not running interactively, don't do anything
 [[ $- != *i* ]] && return
 
@@ -22,3 +23,8 @@ PS1='[\u@\h \W]\$ '
 
 # Apply pywal colors to terminal
 [[ -f "$HOME/.cache/wal/sequences" ]] && cat "$HOME/.cache/wal/sequences"
+
+# Run fastfetch on terminal startup
+if [[ $- == *i* ]] && command -v fastfetch &>/dev/null; then
+    fastfetch
+fi

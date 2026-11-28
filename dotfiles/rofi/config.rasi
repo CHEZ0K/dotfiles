@@ -11,7 +11,7 @@ configuration {
     /* Расположение (4 = слева по центру) и геометрия */
     location: 4;
     xoffset: 0;
-    yoffset: 0;
+    yoffset: -50;
 
     /* Поведение окна */
     fixed-num-lines: true;

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Night Light controller for Wayland (Niri) using wlsunset
 
-WLSUNSET="/home/chezok/.local/bin/wlsunset"
+WLSUNSET="$(command -v wlsunset || echo "$HOME/.local/bin/wlsunset")"
 DEFAULT_TEMP=2800
 STATE_FILE="/tmp/nightlight_temp"
 

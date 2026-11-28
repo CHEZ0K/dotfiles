@@ -1,15 +1,18 @@
-# Кэш и временные файлы
+# Cache and temp files
 *.pyc
 __pycache__/
 .cache/
 *.tmp
 *.log
+*.bak
+*.o
+*.so
 
-# Личные данные браузера (только CSS переносим!)
+# Browser secrets (deploy CSS/prefs templates only)
 dotfiles/zen-css/*.json
 dotfiles/zen-css/storage.js
 
-# Большие бинарные файлы (устанавливаются через пакеты)
+# Never track prebuilt ELF binaries (installed natively per CPU)
 dotfiles/scripts/vibepanel
 dotfiles/scripts/xwayland-satellite
 dotfiles/scripts/foot
@@ -20,11 +23,11 @@ dotfiles/scripts/gammastep
 dotfiles/scripts/7z
 dotfiles/scripts/7zz
 dotfiles/scripts/nemo-archive-tool
+dotfiles/scripts/custom-sidebar
 
-# Дотфайлы с секретами
+# Secrets & build artifacts
 dotfiles/ssh/
 .install-vars.env
-
-# Git LFS tracking info (не игнорируем сами файлы, только атрибуты настроим отдельно)
 themes/sddm/silent.old/
+themes/sddm/silent/.git/
 tests/build/

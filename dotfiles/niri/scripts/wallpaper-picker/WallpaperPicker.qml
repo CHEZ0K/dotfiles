@@ -52,14 +52,14 @@ Item {
         applyUnlockTimer.restart();
         
         let target = "";
-        if (safeFileName.startsWith("WPE_")) {
-            target = "WPE:" + safeFileName;
+        if (safeFileName.startsWith("000_")) {
+            target = "VIDEO:" + safeFileName;
         } else {
             let cleanName = window.getCleanName(safeFileName);
             target = window.srcDir + "/" + cleanName;
         }
         
-        Quickshell.execDetached(["bash", "-c", "echo '" + target + "' > /tmp/qs_selected_wallpaper; sleep 0.05; kill -9 " + Quickshell.processId]);
+        Quickshell.execDetached(["bash", "-c", 'printf "%s\\n" "$1" > /tmp/qs_selected_wallpaper; sleep 0.05; kill -9 "$2"', "--", target, String(Quickshell.processId)]);
     }
 
     function getCleanName(name) {

@@ -1,4 +1,5 @@
 [general]
+live-config = 1
 bar_width = 6
 bar_spacing = 1
 sensitivity = 100
@@ -13,3 +14,11 @@ source = auto
 method = ncurses
 orientation = top
 channels = stereo
+[color]
+gradient = 1
+gradient_color_1 = '#425657'
+gradient_color_2 = '#415D66'
+gradient_color_3 = '#4C6E73'
+gradient_color_4 = '#507376'
+gradient_color_5 = '#517477'
+gradient_color_6 = '#a0b1b3'

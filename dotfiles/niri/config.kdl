@@ -27,7 +27,7 @@ input {
 output "eDP-1" {
     mode "1920x1080@60.003"
     scale 1.5
-    backdrop-color "#2a2221"
+    backdrop-color "#070D15"
     variable-refresh-rate on-demand=true
 
     hot-corners {
@@ -250,7 +250,6 @@ window-rule {
     max-width 1280
     min-height 40
     max-height 40
-    opacity 0.5
     focus-ring { off; }
     border { off; }
     shadow { off; }
@@ -331,7 +330,8 @@ binds {
 
     // Выход из сессии
     Mod+Shift+E { quit; }
-    Mod+M { quit; }
+    // Блокировка экрана
+    Mod+M { spawn-sh "~/.local/bin/lock"; }
 
     // Экстренное завершение зависших игр (Wine/Proton) и мгновенное освобождение VRAM/экрана
     Mod+Escape { spawn-sh "killall -9 re2.exe wineserver winedevice.exe explorer.exe xalia.exe 2>/dev/null; notify-send -u critical 'Игровой сторож' 'Все процессы Wine принудительно убиты, VRAM очищена'"; }
@@ -414,10 +414,12 @@ binds {
     // Скриншоты (встроенный в Niri интерактивный инструмент)
     Print       { screenshot; }
     Mod+Shift+S { screenshot; }
+    Mod+S       { spawn-sh "~/.config/niri/scripts/circle_search_app.py"; }
     Ctrl+Print  { screenshot-screen; }
     Alt+Print   { screenshot-window; }
 
     // Мультимедиа и яркость (с сохранением работы на локскрине)
+    Mod+Space             allow-when-locked=true { spawn "niri" "msg" "action" "switch-layout" "next"; }
     XF86AudioRaiseVolume  allow-when-locked=true { spawn "wpctl" "set-volume" "-l" "1" "@DEFAULT_AUDIO_SINK@" "5%+"; }
     XF86AudioLowerVolume  allow-when-locked=true { spawn "wpctl" "set-volume" "@DEFAULT_AUDIO_SINK@" "5%-"; }
     XF86AudioMute         allow-when-locked=true { spawn "wpctl" "set-mute" "@DEFAULT_AUDIO_SINK@" "toggle"; }

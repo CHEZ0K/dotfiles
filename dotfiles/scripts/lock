@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+niri msg action switch-layout 0 2>/dev/null || true
+exec swaylock-plugin -C ~/.config/swaylock/config "$@"

@@ -83,7 +83,7 @@ def main():
                             want_on = f.read().strip()
                     if want_on == "1":
                         if is_fullscreen:
-                            subprocess.run(["/home/chezok/.local/bin/cava_manager.sh", "stop"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                            subprocess.run([os.path.expanduser("~/.local/bin/cava_manager.sh"), "stop"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
                             with open(HIDDEN_FILE, "w") as f:
                                 f.write("1")
                         else:
@@ -92,7 +92,7 @@ def main():
                                 with open(HIDDEN_FILE) as f:
                                     hidden = f.read().strip()
                             if hidden == "1":
-                                subprocess.run(["/home/chezok/.local/bin/cava_manager.sh", "start"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                                subprocess.run([os.path.expanduser("~/.local/bin/cava_manager.sh"), "start"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
                                 with open(HIDDEN_FILE, "w") as f:
                                     f.write("0")
         except Exception:
