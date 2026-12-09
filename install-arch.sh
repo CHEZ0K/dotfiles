@@ -12,6 +12,7 @@
 # =============================================================================
 
 set -Eeuo pipefail
+ORIG_ARGS=("$@")
 
 # ────────────────────────────── TERMINAL UI & LOGGING ─────────────────────────
 RED='\033[0;31m'
@@ -47,8 +48,25 @@ die_with_msg() {
     false
 }
 
+setup_console_cyrillic() {
+    if [[ "${TERM:-}" == "linux" ]] && command -v setfont >/dev/null 2>&1; then
+        setfont cyr-sun16 2>/dev/null || setfont latarcyrheb-sun16 2>/dev/null || true
+    fi
+}
+
 enable_logging() {
     if [[ "${_CHEZOK_LOG_INIT:-0}" != "1" ]]; then
+        if [[ "${_CHEZOK_PTY_PHASE:-}" == "${CURRENT_PHASE}" ]]; then
+            export _CHEZOK_LOG_INIT=1
+            return 0
+        fi
+        if [[ -t 0 && -t 1 ]] && command -v script >/dev/null 2>&1; then
+            export _CHEZOK_PTY_PHASE="${CURRENT_PHASE}"
+            touch "$INSTALL_LOG"
+            local cmd_q
+            printf -v cmd_q '%q ' bash "$SCRIPT_SELF" "${ORIG_ARGS[@]}"
+            exec script -q -a -e -f -c "$cmd_q" "$INSTALL_LOG"
+        fi
         export _CHEZOK_LOG_INIT=1
         touch "$INSTALL_LOG"
         exec > >(tee -a "$INSTALL_LOG") 2>&1
@@ -431,10 +449,16 @@ EOF
 configure_pacman_conf() {
     local conf="${1:-/etc/pacman.conf}"
     sed -i 's/^#Color/Color/' "$conf"
+    sed -i 's/^#VerbosePkgLists/VerbosePkgLists/' "$conf"
     sed -i 's/^#ParallelDownloads = .*/ParallelDownloads = 5/' "$conf"
     sed -i 's/^#DisableDownloadTimeout/DisableDownloadTimeout/' "$conf"
     grep -q "DisableDownloadTimeout" "$conf" || sed -i '/ParallelDownloads/a DisableDownloadTimeout' "$conf"
     grep -q "ILoveCandy" "$conf" || sed -i '/^Color/a ILoveCandy' "$conf"
+    grep -q "VerbosePkgLists" "$conf" || sed -i '/^Color/a VerbosePkgLists' "$conf"
+    sed -i '/^#\[multilib\]/{N;s/#\[multilib\]\n#Include/\[multilib\]\nInclude/}' "$conf"
+    if ! grep -q '^\[multilib\]' "$conf"; then
+        printf '\n[multilib]\nInclude = /etc/pacman.d/mirrorlist\n' >> "$conf"
+    fi
 }
 
 part_path() {
@@ -467,6 +491,7 @@ ask_yes_no() {
 # ────────────────────────────── ФАЗА 1: LIVE ISO ──────────────────────────────
 phase_install() {
     CURRENT_PHASE="PHASE_1_INSTALL"
+    setup_console_cyrillic
     enable_logging
     header "CHEZOK ARCH / CACHYOS REPLICATOR — ФАЗА 1 (LIVE ISO)"
 
@@ -570,7 +595,7 @@ phase_install() {
         ENABLE_AUTOLOGIN="$(ask_yes_no "Включить автологин в SDDM для ${USERNAME}?" 1)"
         ENABLE_CIRCLE_SEARCH="$(ask_yes_no "Поставить Circle to Search (Google Lens + Shazam + голос)?" 1)"
         ENABLE_ZAPRET="$(ask_yes_no "Поставить и включить zapret (обход DPI)?" 1)"
-        INSTALL_EXTRAS="$(ask_yes_no "Поставить Spotify + Spicetify?" 1)"
+        INSTALL_EXTRAS="$(ask_yes_no "Поставить Spotify + Spicetify, Steam и LibreOffice?" 1)"
     fi
 
     echo ""
@@ -874,12 +899,15 @@ install_gpu_packages() {
     case "$HW_GPU_STACK" in
         amd)
             gpu_pkgs+=(vulkan-radeon xf86-video-amdgpu)
+            [[ "${INSTALL_EXTRAS:-1}" -eq 1 ]] && gpu_pkgs+=(lib32-vulkan-radeon lib32-mesa)
             ;;
         intel_modern)
             gpu_pkgs+=(vulkan-intel intel-media-driver libva-utils)
+            [[ "${INSTALL_EXTRAS:-1}" -eq 1 ]] && gpu_pkgs+=(lib32-vulkan-intel lib32-mesa)
             ;;
         intel_legacy)
             gpu_pkgs+=(vulkan-intel libva-intel-driver xf86-video-intel)
+            [[ "${INSTALL_EXTRAS:-1}" -eq 1 ]] && gpu_pkgs+=(lib32-vulkan-intel lib32-mesa)
             ;;
         nvidia_open)
             if grep -qx "linux-cachyos-bore-nvidia-open" /tmp/all_repo_pkgs.txt; then
@@ -888,6 +916,7 @@ install_gpu_packages() {
                 gpu_pkgs+=(nvidia-open-dkms)
             fi
             gpu_pkgs+=(nvidia-utils libva-nvidia-driver)
+            [[ "${INSTALL_EXTRAS:-1}" -eq 1 ]] && gpu_pkgs+=(lib32-nvidia-utils lib32-mesa)
             ;;
         hybrid_intel_nvidia_open)
             gpu_pkgs+=(vulkan-intel intel-media-driver nvidia-utils libva-nvidia-driver)
@@ -896,12 +925,15 @@ install_gpu_packages() {
             else
                 gpu_pkgs+=(nvidia-open-dkms)
             fi
+            [[ "${INSTALL_EXTRAS:-1}" -eq 1 ]] && gpu_pkgs+=(lib32-vulkan-intel lib32-nvidia-utils lib32-mesa)
             ;;
         nvidia_legacy|hybrid_intel_nvidia_legacy)
             gpu_pkgs+=(vulkan-intel libva-intel-driver)
+            [[ "${INSTALL_EXTRAS:-1}" -eq 1 ]] && gpu_pkgs+=(lib32-vulkan-intel lib32-mesa)
             ;;
         vm|generic)
             gpu_pkgs+=(vulkan-virtio)
+            [[ "${INSTALL_EXTRAS:-1}" -eq 1 ]] && gpu_pkgs+=(lib32-mesa)
             ;;
     esac
 
@@ -912,11 +944,11 @@ install_gpu_packages() {
 install_desktop_packages() {
     set_step "Установка чистого стека Niri + мультимедиа + утилит"
 
-    # Критичные пакеты Niri/SDDM/сети/звука
+    # Критичные пакеты Niri/SDDM/сети/звука/уведомлений
     install_repo_group required \
         niri sddm xwayland-satellite networkmanager openssh \
         pipewire pipewire-pulse wireplumber \
-        foot nemo udisks2 udiskie \
+        swaync foot nemo udisks2 udiskie \
         wl-clipboard grim rofi jq python
 
     # Основной рабочий стек пользователя
@@ -925,19 +957,23 @@ install_desktop_packages() {
 
     install_repo_group optional \
         "${dm_comp[@]}" \
-        bluez bluez-utils power-profiles-daemon pipewire-jack pavucontrol \
+        bluez bluez-utils power-profiles-daemon pavucontrol \
         xdg-desktop-portal-gtk xdg-desktop-portal-gnome \
-        cliphist slurp awww mpvpaper swaybg wlsunset gammastep \
+        cliphist awww mpvpaper swaybg wlsunset \
         ntfs-3g dosfstools exfatprogs 7zip libnotify brightnessctl playerctl \
-        imagemagick matugen swaylock-effects aria2 unzip \
+        imagemagick matugen aria2 unzip \
         fastfetch cava btop htop nvtop cmatrix genact tty-clock mpv ffmpeg \
-        nodejs npm lua-luv pkgconf gcc make \
+        pkgconf gcc make \
         python-gobject python-cairo python-pillow python-numpy gtk4 gtk4-layer-shell \
         qt6-5compat qt6-multimedia qt6-positioning qt6-sensors qt6-virtualkeyboard qt6-declarative \
         kconfig kcoreaddons kdeclarative kiconthemes kirigami quickshell \
         gnu-free-fonts ttf-jetbrains-mono-nerd ttf-nerd-fonts-symbols-mono \
-        noto-fonts noto-fonts-cjk noto-fonts-emoji \
+        noto-fonts-cjk noto-fonts-emoji \
         ayugram-desktop zen-browser-bin
+
+    if [[ "${INSTALL_EXTRAS:-1}" -eq 1 ]]; then
+        install_repo_group optional steam libreoffice-fresh libreoffice-fresh-ru
+    fi
 
     ok "Системные и графические пакеты установлены."
 }
@@ -1713,6 +1749,7 @@ EOF
     locale-gen
     echo "LANG=${LOCALE_LANG}" > /etc/locale.conf
     echo "KEYMAP=${KEYMAP}" > /etc/vconsole.conf
+    echo "FONT=cyr-sun16" >> /etc/vconsole.conf
 
     echo "${HOSTNAME}" > /etc/hostname
     cat > /etc/hosts <<EOF
