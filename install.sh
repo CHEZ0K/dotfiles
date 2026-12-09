@@ -1023,7 +1023,7 @@ install_aur_pkg() {
     shift
     local pkgs=("$@")
     ensure_resolv_conf
-    local cmd="yay -S --noconfirm --needed --answerclean None --answerdiff None --answeredit None --answermenu None"
+    local cmd="yay -S --noconfirm --needed --answerclean None --answerdiff None --answeredit None --answerupgrade None"
     if su - "$USERNAME" -c "$cmd ${pkgs[*]}"; then
         return 0
     fi
