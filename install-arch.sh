@@ -54,6 +54,22 @@ setup_console_cyrillic() {
     fi
 }
 
+self_update_from_github() {
+    [[ "${NO_SELF_UPDATE:-0}" == "1" || "${_CHEZOK_SELF_UPDATED:-0}" == "1" ]] && return 0
+    command -v curl >/dev/null 2>&1 || return 0
+
+    local tmp_script="/tmp/install-arch-github.sh"
+    if curl -fsSL --max-time 10 "$DOTFILES_RAW_URL" -o "$tmp_script" 2>/dev/null && [[ -s "$tmp_script" ]]; then
+        if bash -n "$tmp_script" 2>/dev/null && ! cmp -s "$SCRIPT_SELF" "$tmp_script"; then
+            chmod +x "$tmp_script"
+            export _CHEZOK_SELF_UPDATED=1
+            info "Найдена свежая версия установщика на GitHub — перезапускаюсь..."
+            exec bash "$tmp_script" "${ORIG_ARGS[@]}"
+        fi
+    fi
+    rm -f "$tmp_script" 2>/dev/null || true
+}
+
 enable_logging() {
     if [[ "${_CHEZOK_LOG_INIT:-0}" != "1" ]]; then
         if [[ "${_CHEZOK_PTY_PHASE:-}" == "${CURRENT_PHASE}" ]]; then
@@ -174,6 +190,7 @@ trap 'on_installer_error $? $LINENO "$BASH_COMMAND"' ERR
 
 # ────────────────────────────── КОНФИГ ПО УМОЛЧАНИЮ ───────────────────────────
 DOTFILES_REPO="${DOTFILES_REPO:-https://github.com/CHEZ0K/dotfiles.git}"
+DOTFILES_RAW_URL="${DOTFILES_RAW_URL:-https://raw.githubusercontent.com/CHEZ0K/dotfiles/main/install-arch.sh}"
 SCRIPT_SELF="$(realpath "${BASH_SOURCE[0]}")"
 SCRIPT_DIR="$(cd "$(dirname "$SCRIPT_SELF")" && pwd)"
 
@@ -492,6 +509,7 @@ ask_yes_no() {
 phase_install() {
     CURRENT_PHASE="PHASE_1_INSTALL"
     setup_console_cyrillic
+    self_update_from_github
     enable_logging
     header "CHEZOK ARCH / CACHYOS REPLICATOR — ФАЗА 1 (LIVE ISO)"
 
@@ -700,8 +718,8 @@ MIRRORS
     cp "$SCRIPT_SELF" /mnt/install-arch.sh
     chmod +x /mnt/install-arch.sh
 
-    if [[ -d "${SCRIPT_DIR}/dotfiles" ]]; then
-        info "Копирование локального репозитория ${SCRIPT_DIR} в /mnt/dotfiles..."
+    if [[ "${USE_LOCAL_DOTFILES:-0}" == "1" && -d "${SCRIPT_DIR}/dotfiles" ]]; then
+        info "Копирование локального репозитория ${SCRIPT_DIR} в /mnt/dotfiles (USE_LOCAL_DOTFILES=1)..."
         rm -rf /mnt/dotfiles
         mkdir -p /mnt/dotfiles
         cp -a "${SCRIPT_DIR}/." /mnt/dotfiles/
@@ -1775,15 +1793,26 @@ EOF
     install_yay_helper
     install_aur_stack
 
-    set_step "Подготовка репозитория dotfiles для ${USERNAME}"
+    set_step "Клонирование репозитория dotfiles с GitHub (${DOTFILES_REPO})"
     DOTFILES_DIR="/home/${USERNAME}/dotfiles"
-    if [[ -d /dotfiles ]]; then
+    if [[ "${USE_LOCAL_DOTFILES:-0}" == "1" && -d /dotfiles ]]; then
         rm -rf "$DOTFILES_DIR"
         cp -a /dotfiles "$DOTFILES_DIR"
         chown -R "${USERNAME}:${USERNAME}" "$DOTFILES_DIR"
     else
-        ensure_resolv_conf
-        su - "$USERNAME" -c "git clone '$DOTFILES_REPO' '$DOTFILES_DIR'"
+        rm -rf "$DOTFILES_DIR"
+        local clone_ok=0 attempt
+        for attempt in 1 2 3; do
+            ensure_resolv_conf
+            if su - "$USERNAME" -c "git clone '$DOTFILES_REPO' '$DOTFILES_DIR'"; then
+                clone_ok=1
+                break
+            fi
+            warn "Не удалось клонировать dotfiles (попытка ${attempt}/3), повтор через 5 сек..."
+            rm -rf "$DOTFILES_DIR"
+            sleep 5
+        done
+        [[ "$clone_ok" -eq 1 ]] || die_with_msg "Не удалось скачать ${DOTFILES_REPO} с GitHub!"
     fi
 
     install_grub_and_theme

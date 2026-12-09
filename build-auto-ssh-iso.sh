@@ -184,14 +184,14 @@ WantedBy=multi-user.target
 EOF
 ln -sf /etc/systemd/system/live-ssh-ready.service "${ROOT}/etc/systemd/system/multi-user.target.wants/live-ssh-ready.service"
 
-# Кладём dotfiles (без тяжёлого .git/objects, но со всеми конфигами и скриптом)
+# Кладём только лёгкий загрузчик установщика (сами dotfiles скачаются с GitHub при установке)
 mkdir -p "${ROOT}/root/dotfiles"
-for item in dotfiles themes packages install-arch.sh install.sh README.md; do
+for item in install-arch.sh install.sh README.md; do
     if [[ -e "${SCRIPT_DIR}/${item}" ]]; then
         cp -a "${SCRIPT_DIR}/${item}" "${ROOT}/root/dotfiles/"
     fi
 done
-rm -rf "${ROOT}/root/dotfiles/themes/sddm/silent.old" 2>/dev/null || true
+ln -sf /root/dotfiles/install-arch.sh "${ROOT}/root/install-arch.sh"
 chown -R root:root "${ROOT}/root/dotfiles" 2>/dev/null || true
 
 # 6. Пересобираем airootfs.sfs и ISO с сохранением всех загрузочных структур
