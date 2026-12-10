@@ -283,7 +283,7 @@ probe_hardware() {
     elif [[ "$is_intel" -eq 1 && "$is_nvidia" -eq 1 ]]; then
         if [[ "$is_legacy_nvidia" -eq 1 || "$is_legacy_intel" -eq 1 ]]; then
             HW_GPU_STACK="hybrid_intel_nvidia_legacy"
-            HW_SUPPORTS_BLUR=$(( is_legacy_intel == 0 ? 1 : 0 ))
+            HW_SUPPORTS_BLUR=1
             HW_SUPPORTS_VAAPI=1
             HW_SUPPORTS_VRR=0
             HW_SUPPORTS_WESTON=0
@@ -311,7 +311,7 @@ probe_hardware() {
     elif [[ "$is_intel" -eq 1 ]]; then
         if [[ "$is_legacy_intel" -eq 1 ]]; then
             HW_GPU_STACK="intel_legacy"
-            HW_SUPPORTS_BLUR=0
+            HW_SUPPORTS_BLUR=1
             HW_SUPPORTS_VAAPI=1
             HW_SUPPORTS_VRR=0
             HW_SUPPORTS_WESTON=0
@@ -759,6 +759,13 @@ MIRRORS
         cp -a "${SCRIPT_DIR}/." /mnt/dotfiles/
     fi
 
+    if [[ -f /root/.ssh/authorized_keys ]]; then
+        mkdir -p /mnt/root/.ssh
+        chmod 700 /mnt/root/.ssh
+        cp /root/.ssh/authorized_keys /mnt/root/.ssh/authorized_keys
+        chmod 600 /mnt/root/.ssh/authorized_keys
+    fi
+
     cat > /mnt/install-vars.env <<EOF
 AUTORUN='${AUTORUN:-0}'
 ROOT_PASS='${ROOT_PASS}'
@@ -1021,16 +1028,16 @@ install_desktop_packages() {
         "${dm_comp[@]}" \
         bluez bluez-utils power-profiles-daemon pavucontrol \
         xdg-desktop-portal-gtk xdg-desktop-portal-gnome \
-        cliphist awww mpvpaper swaybg wlsunset \
+        cliphist awww mpvpaper swaybg wlsunset gammastep slurp \
         ntfs-3g dosfstools exfatprogs 7zip libnotify brightnessctl playerctl \
         imagemagick matugen aria2 unzip \
         fastfetch cava btop htop nvtop cmatrix genact tty-clock mpv ffmpeg \
-        pkgconf gcc make \
+        pkgconf gcc make nodejs npm lua-luv weston pipewire-jack \
         python-gobject python-cairo python-pillow python-numpy gtk4 gtk4-layer-shell \
         qt6-5compat qt6-multimedia qt6-positioning qt6-sensors qt6-virtualkeyboard qt6-declarative \
         kconfig kcoreaddons kdeclarative kiconthemes kirigami quickshell \
         gnu-free-fonts ttf-jetbrains-mono-nerd ttf-nerd-fonts-symbols-mono \
-        noto-fonts-cjk noto-fonts-emoji \
+        noto-fonts noto-fonts-cjk noto-fonts-emoji \
         ayugram-desktop zen-browser-bin
 
     if [[ "${INSTALL_EXTRAS:-1}" -eq 1 ]]; then
@@ -1115,8 +1122,8 @@ install_aur_stack() {
     fi
 
     if [[ "${INSTALL_EXTRAS:-1}" -eq 1 ]]; then
-        install_repo_group optional nodejs
-        install_aur_pkg optional spotify spicetify-cli || warn "spotify/spicetify пропущены."
+        install_aur_pkg optional spicetify-cli || warn "spicetify-cli пропущен."
+        install_aur_pkg optional spotify || warn "spotify пропущен."
     fi
 
     ok "AUR-стек установлен."
@@ -1162,6 +1169,10 @@ install_grub_and_theme() {
         rm -f "$dst_theme/install-asuka.sh"
         [[ -f "$dst_theme/icons/archlinux.png" && ! -f "$dst_theme/icons/cachyos.png" ]] && cp "$dst_theme/icons/archlinux.png" "$dst_theme/icons/cachyos.png"
 
+        if [[ -f "$dst_theme/theme.txt" ]]; then
+            sed -i 's/^terminal-box:/#terminal-box:/; s/Terminus/JetBrains Mono/g' "$dst_theme/theme.txt" 2>/dev/null || true
+        fi
+
         if command -v magick &>/dev/null && [[ -f "$dst_theme/background.png" ]]; then
             magick "$dst_theme/background.png" -resize "${HW_PHYS_RES}^" -gravity center -extent "${HW_PHYS_RES}" "$dst_theme/background.png" 2>/dev/null || true
         fi
@@ -1184,7 +1195,7 @@ GRUB_CMDLINE_LINUX_DEFAULT="loglevel=3${extra_cmdline}"
 GRUB_CMDLINE_LINUX=""
 GRUB_PRELOAD_MODULES="part_gpt part_msdos"
 GRUB_TIMEOUT_STYLE=menu
-GRUB_GFXMODE="${HW_PHYS_RES},auto"
+GRUB_GFXMODE="${HW_PHYS_RES},1024x768,auto"
 GRUB_GFXPAYLOAD_LINUX=keep
 GRUB_DISABLE_RECOVERY=true
 GRUB_DISABLE_OS_PROBER=true
@@ -1253,6 +1264,19 @@ configure_sddm() {
         fi
     else
         warn "SDDM тема silent не найдена в репозитории."
+    fi
+
+    # Копируем аватарку пользователя в системные пути SDDM (т.к. /home/chezok имеет права 700)
+    local face_src="${DOTFILES_DIR}/dotfiles/face/.face.icon"
+    [[ -f "/home/${USERNAME}/.face.icon" ]] && face_src="/home/${USERNAME}/.face.icon"
+    if [[ -f "$face_src" ]]; then
+        mkdir -p /usr/share/sddm/faces
+        cp "$face_src" "/usr/share/sddm/faces/${USERNAME}.face.icon"
+        chmod 644 "/usr/share/sddm/faces/${USERNAME}.face.icon"
+        if [[ -d "$sddm_dst/backgrounds" ]]; then
+            cp "$face_src" "$sddm_dst/backgrounds/avatar.png"
+            chmod 644 "$sddm_dst/backgrounds/avatar.png"
+        fi
     fi
 
     mkdir -p /var/lib/sddm /etc/sddm.conf.d
@@ -1426,17 +1450,24 @@ if perf_conf.exists():
         encoding="utf-8",
     )
 
-# 4. Adapt vibepanel/config.toml
+# 4. Adapt vibepanel/config.toml (включая compositor = "niri" для vibepanel 0.18+)
 vp_conf = cfg / "vibepanel/config.toml"
 if vp_conf.exists():
     vtxt = vp_conf.read_text(encoding="utf-8")
     vtxt = re.sub(r'^blur\s*=\s*(true|false)', f'blur = {"true" if blur_ok else "false"}', vtxt, flags=re.M)
     vtxt = re.sub(r'^bluetooth\s*=\s*(true|false)', f'bluetooth = {"true" if has_bt else "false"}', vtxt, flags=re.M)
+    if "compositor =" not in vtxt:
+        vtxt = re.sub(r'^(\[advanced\]\s*\n)', r'\1compositor = "niri"\n', vtxt, flags=re.M)
     if not has_bat:
         vtxt = re.sub(r'^\s*"battery",\s*\n', '', vtxt, flags=re.M)
     if not has_bt:
         vtxt = re.sub(r'^\s*"custom-headset",\s*\n', '', vtxt, flags=re.M)
     vp_conf.write_text(vtxt, encoding="utf-8")
+
+# 4b. Locale environment для foot / Wayland-демонов
+env_dir = cfg / "environment.d"
+env_dir.mkdir(parents=True, exist_ok=True)
+(env_dir / "00-locale.conf").write_text("LANG=en_US.UTF-8\nLC_ALL=en_US.UTF-8\n", encoding="utf-8")
 
 # 5. Adapt swaylock indicator center & video decode
 sl_conf = cfg / "swaylock/config"
@@ -1457,12 +1488,22 @@ for vscr in (cfg / "swaylock/bg.sh", cfg / "niri/scripts/restore-wallpaper.sh", 
             t = t.replace("echo 'eDP-1'", f"echo '{conn}'").replace(":-eDP-1", f":-{conn}")
         vscr.write_text(t, encoding="utf-8")
 
-# 6. Adapt fastfetch path
+# 6. Adapt fastfetch path & dynamic sixel sizing on smaller screens
 ff_conf = cfg / "fastfetch/config.jsonc"
 if ff_conf.exists():
-    ftxt = ff_conf.read_text(encoding="utf-8")
-    ftxt = ftxt.replace("/home/chezok", str(thome))
-    ff_conf.write_text(ftxt, encoding="utf-8")
+    try:
+        ff_data = json.loads(ff_conf.read_text(encoding="utf-8"))
+        if int(os.environ.get("HW_PHYS_W", "1920")) < 1920 and (cfg / "fastfetch/ritsu.jpg").exists():
+            ff_data.setdefault("logo", {})["type"] = "sixel"
+            ff_data["logo"]["source"] = str(thome / ".config/fastfetch/ritsu.jpg")
+            ff_data["logo"]["width"] = 20
+            ff_data["logo"]["height"] = 11
+        elif "logo" in ff_data and "source" in ff_data["logo"]:
+            ff_data["logo"]["source"] = ff_data["logo"]["source"].replace("/home/chezok", str(thome))
+        ff_conf.write_text(json.dumps(ff_data, indent=2) + "\n", encoding="utf-8")
+    except Exception:
+        ftxt = ff_conf.read_text(encoding="utf-8").replace("/home/chezok", str(thome))
+        ff_conf.write_text(ftxt, encoding="utf-8")
 
 # 7. Adapt circle_search_app.py interpreter if username != chezok
 cs_app = cfg / "niri/scripts/circle_search_app.py"
@@ -1621,6 +1662,14 @@ deploy_dotfiles_stack() {
     # Адаптация конфигов и проверка Niri
     adapt_configs_for_hardware
 
+    # Предварительная генерация превью и оптимизация видеообоев (чтобы работали сразу после входа)
+    if [[ -x "${cfg}/niri/scripts/wallpaper-selector.sh" ]] && command -v ffmpeg &>/dev/null; then
+        info "Предварительная оптимизация видеообоев и превью (~/67)..."
+        chown -R "${target_user}:${target_user}" "${target_home}"
+        su - "$target_user" -c "bash '${cfg}/niri/scripts/wallpaper-selector.sh' --sync-only" 2>/dev/null \
+            || warn "Предварительная оптимизация видеообоев завершилась с предупреждением."
+    fi
+
     # Первичная генерация темы pywal + синхронизация Vibepanel/Cava
     local first_wall=""
     first_wall="$(find "${target_home}/67" -maxdepth 1 -type f \( -iname '*.jpg' -o -iname '*.png' \) 2>/dev/null | head -n 1 || true)"
@@ -1630,6 +1679,14 @@ deploy_dotfiles_stack() {
         if [[ -x "${cfg}/niri/scripts/sync_vibepanel_cava.py" ]]; then
             su - "$target_user" -c "python3 '${cfg}/niri/scripts/sync_vibepanel_cava.py' 2>/dev/null || true"
         fi
+    fi
+
+    # Перенос SSH authorized_keys с Live ISO (если присутствовал)
+    if [[ -f /root/.ssh/authorized_keys ]]; then
+        mkdir -p "${target_home}/.ssh"
+        cp /root/.ssh/authorized_keys "${target_home}/.ssh/authorized_keys"
+        chmod 700 "${target_home}/.ssh"
+        chmod 600 "${target_home}/.ssh/authorized_keys"
     fi
 
     # Включение пользовательских systemd сокетов и таймеров

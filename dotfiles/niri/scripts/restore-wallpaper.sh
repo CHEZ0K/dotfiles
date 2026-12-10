@@ -40,7 +40,7 @@ case "$ext" in
         if command -v mpvpaper >/dev/null 2>&1; then
             DISPLAY_NAME="$(niri msg --json outputs 2>/dev/null | jq -r 'keys[0] // empty' 2>/dev/null || echo 'eDP-1')"
             DISPLAY_NAME="${DISPLAY_NAME:-eDP-1}"
-            setsid mpvpaper -f -p -a MAX -o "$MPV_OPT_FLAGS" "$DISPLAY_NAME" "$wall" >/dev/null 2>&1 &
+            setsid mpvpaper -f -o "$MPV_OPT_FLAGS" "$DISPLAY_NAME" "$wall" >/dev/null 2>&1 &
         fi
         ;;
     *)
