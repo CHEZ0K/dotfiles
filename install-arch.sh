@@ -1115,6 +1115,7 @@ install_aur_stack() {
     fi
 
     if [[ "${INSTALL_EXTRAS:-1}" -eq 1 ]]; then
+        install_repo_group optional nodejs
         install_aur_pkg optional spotify spicetify-cli || warn "spotify/spicetify пропущены."
     fi
 
