@@ -902,10 +902,14 @@ install_repo_group() {
     if [[ "${#avail[@]}" -gt 0 ]]; then
         ensure_resolv_conf
         if ! printf '\n' | pacman -S --noconfirm --needed "${avail[@]}"; then
-            if [[ "$mode" == "required" ]]; then
-                die_with_msg "Ошибка установки обязательных пакетов: ${avail[*]}"
-            else
-                warn "Ошибка установки группы опциональных пакетов: ${avail[*]}"
+            warn "Сбой установки пакетов, обновляем базы (pacman -Syy) и повторяем..."
+            pacman -Syy --noconfirm >/dev/null 2>&1 || true
+            if ! printf '\n' | pacman -S --noconfirm --needed "${avail[@]}"; then
+                if [[ "$mode" == "required" ]]; then
+                    die_with_msg "Ошибка установки обязательных пакетов: ${avail[*]}"
+                else
+                    warn "Ошибка установки группы опциональных пакетов: ${avail[*]}"
+                fi
             fi
         fi
     fi
