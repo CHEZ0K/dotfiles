@@ -683,12 +683,12 @@ phase_install() {
     fi
     if [[ ! -s /etc/pacman.d/mirrorlist ]] || ! grep -q "^Server" /etc/pacman.d/mirrorlist; then
         cat > /etc/pacman.d/mirrorlist <<'MIRRORS'
-Server = https://mirror.yandex.ru/archlinux/$repo/os/$arch
 Server = https://geo.mirror.pkgbuild.com/$repo/os/$arch
+Server = https://fastly.mirror.pkgbuild.com/$repo/os/$arch
 Server = https://archlinux.thaller.ws/$repo/os/$arch
 MIRRORS
     else
-        sed -i '1i Server = https://mirror.yandex.ru/archlinux/$repo/os/$arch\nServer = https://geo.mirror.pkgbuild.com/$repo/os/$arch' /etc/pacman.d/mirrorlist
+        sed -i '1i Server = https://geo.mirror.pkgbuild.com/$repo/os/$arch\nServer = https://fastly.mirror.pkgbuild.com/$repo/os/$arch' /etc/pacman.d/mirrorlist
     fi
 
     local ucode_pkg=""
@@ -902,7 +902,8 @@ install_repo_group() {
     if [[ "${#avail[@]}" -gt 0 ]]; then
         ensure_resolv_conf
         if ! printf '\n' | pacman -S --noconfirm --needed "${avail[@]}"; then
-            warn "Сбой установки пакетов, обновляем базы (pacman -Syy) и повторяем..."
+            warn "Сбой установки пакетов, переключаем зеркало, обновляем базы (pacman -Syy) и повторяем..."
+            sed -i '0,/^Server =/{//d;}' /etc/pacman.d/mirrorlist 2>/dev/null || true
             pacman -Syy --noconfirm >/dev/null 2>&1 || true
             if ! printf '\n' | pacman -S --noconfirm --needed "${avail[@]}"; then
                 if [[ "$mode" == "required" ]]; then
