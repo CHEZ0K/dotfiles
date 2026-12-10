@@ -1029,7 +1029,11 @@ install_aur_pkg() {
     shift
     local pkgs=("$@")
     ensure_resolv_conf
-    local cmd="yay -S --noconfirm --needed --answerclean None --answerdiff None --answeredit None --answerupgrade None"
+    local env_prefix=""
+    if [[ "${HW_RAM_MB:-8192}" -lt 6000 ]]; then
+        env_prefix="CARGO_BUILD_JOBS=1 "
+    fi
+    local cmd="${env_prefix}yay -S --noconfirm --needed --answerclean None --answerdiff None --answeredit None --answerupgrade None"
     if su - "$USERNAME" -c "$cmd ${pkgs[*]}"; then
         return 0
     fi
@@ -1747,6 +1751,17 @@ phase_chroot() {
     probe_hardware
     save_hw_profile
 
+    if [[ "${HW_RAM_MB:-8192}" -lt 6000 ]] && [[ -z "$(swapon --show 2>/dev/null || true)" ]]; then
+        set_step "Мало ОЗУ (${HW_RAM_MB}MB): подключение временного swap-файла 4G для сборки пакетов"
+        if (fallocate -l 4G /.installer-swapfile 2>/dev/null || dd if=/dev/zero of=/.installer-swapfile bs=1M count=4096 status=none) &&
+           chmod 600 /.installer-swapfile && mkswap /.installer-swapfile >/dev/null && swapon /.installer-swapfile; then
+            ok "Временный swap 4G активирован."
+        else
+            rm -f /.installer-swapfile
+            warn "Не удалось подключить временный swap-файл."
+        fi
+    fi
+
     setup_cachyos_repos
 
     set_step "Установка ядра CachyOS Bore и системных оптимизаций"
@@ -1863,6 +1878,10 @@ EOF
         chmod 0440 "/etc/sudoers.d/${USERNAME}"
     fi
     rm -rf /dotfiles /tmp/cachyos-bootstrap /tmp/all_repo_pkgs.txt
+    if [[ -f /.installer-swapfile ]]; then
+        swapoff /.installer-swapfile 2>/dev/null || true
+        rm -f /.installer-swapfile
+    fi
     rm -f /install-vars.env /install-arch.sh
 }
 
