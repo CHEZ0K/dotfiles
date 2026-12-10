@@ -469,14 +469,46 @@ configure_pacman_conf() {
     sed -i 's/^#VerbosePkgLists/VerbosePkgLists/' "$conf"
     sed -i -E 's/^#?ParallelDownloads\s*=.*/ParallelDownloads = 20/' "$conf"
     grep -q "^ParallelDownloads" "$conf" || sed -i '/^Color/a ParallelDownloads = 20' "$conf"
-    sed -i 's/^#DisableDownloadTimeout/DisableDownloadTimeout/' "$conf"
-    grep -q "DisableDownloadTimeout" "$conf" || sed -i '/ParallelDownloads/a DisableDownloadTimeout' "$conf"
+    # Оставляем таймауты pacman включёнными, чтобы зависшие зеркала сбрасывались автоматически
+    sed -i 's/^DisableDownloadTimeout/#DisableDownloadTimeout/' "$conf"
     grep -q "ILoveCandy" "$conf" || sed -i '/^Color/a ILoveCandy' "$conf"
     grep -q "VerbosePkgLists" "$conf" || sed -i '/^Color/a VerbosePkgLists' "$conf"
     sed -i '/^#\[multilib\]/{N;s/#\[multilib\]\n#Include/\[multilib\]\nInclude/}' "$conf"
     if ! grep -q '^\[multilib\]' "$conf"; then
         printf '\n[multilib]\nInclude = /etc/pacman.d/mirrorlist\n' >> "$conf"
     fi
+}
+
+configure_makepkg_timeouts() {
+    local mconf="${1:-/etc/makepkg.conf}"
+    [[ -f "$mconf" ]] || return 0
+    python3 - "$mconf" <<'PYEOF'
+import re, sys
+from pathlib import Path
+
+p = Path(sys.argv[1])
+txt = p.read_text(encoding="utf-8")
+flags = "--connect-timeout 15 --speed-limit 1024 --speed-time 60"
+def patch_curl(m):
+    line = m.group(0)
+    if "--speed-time" in line:
+        return line
+    return line.replace("/usr/bin/curl ", f"/usr/bin/curl {flags} ", 1)
+txt = re.sub(r"'(?:http|https)::/usr/bin/curl [^']*'", patch_curl, txt)
+p.write_text(txt, encoding="utf-8")
+PYEOF
+}
+
+rotate_mirror_and_refresh() {
+    local mlist="/etc/pacman.d/mirrorlist"
+    if [[ -f "$mlist" ]] && [[ "$(grep -c '^Server =' "$mlist" 2>/dev/null || echo 0)" -gt 1 ]]; then
+        local dropped
+        dropped="$(grep -m1 '^Server =' "$mlist" | sed 's/^Server = //')"
+        sed -i '0,/^Server =/{//d;}' "$mlist" 2>/dev/null || true
+        warn "Переключаю зеркало (убрано: ${dropped})"
+    fi
+    ensure_resolv_conf
+    pacman -Syy --noconfirm >/dev/null 2>&1 || true
 }
 
 part_path() {
@@ -708,7 +740,8 @@ MIRRORS
             pacstrap_ok=1
             break
         fi
-        warn "Попытка pacstrap $attempt не удалась, повтор через 5 секунд..."
+        warn "Попытка pacstrap $attempt не удалась, меняем зеркало и повторяем через 5 секунд..."
+        rotate_mirror_and_refresh
         sleep 5
     done
     [[ "$pacstrap_ok" -eq 1 ]] || die_with_msg "pacstrap не смог установить базовые пакеты."
@@ -900,17 +933,22 @@ install_repo_group() {
     fi
 
     if [[ "${#avail[@]}" -gt 0 ]]; then
-        ensure_resolv_conf
-        if ! printf '\n' | pacman -S --noconfirm --needed "${avail[@]}"; then
-            warn "Сбой установки пакетов, переключаем зеркало, обновляем базы (pacman -Syy) и повторяем..."
-            sed -i '0,/^Server =/{//d;}' /etc/pacman.d/mirrorlist 2>/dev/null || true
-            pacman -Syy --noconfirm >/dev/null 2>&1 || true
-            if ! printf '\n' | pacman -S --noconfirm --needed "${avail[@]}"; then
-                if [[ "$mode" == "required" ]]; then
-                    die_with_msg "Ошибка установки обязательных пакетов: ${avail[*]}"
-                else
-                    warn "Ошибка установки группы опциональных пакетов: ${avail[*]}"
-                fi
+        local pkg_ok=0 attempt
+        for attempt in 1 2 3; do
+            ensure_resolv_conf
+            if printf '\n' | pacman -S --noconfirm --needed "${avail[@]}"; then
+                pkg_ok=1
+                break
+            fi
+            warn "Сбой установки пакетов (попытка ${attempt}/3), меняем зеркало и обновляем базы..."
+            rotate_mirror_and_refresh
+            sleep 3
+        done
+        if [[ "$pkg_ok" -ne 1 ]]; then
+            if [[ "$mode" == "required" ]]; then
+                die_with_msg "Ошибка установки обязательных пакетов: ${avail[*]}"
+            else
+                warn "Ошибка установки группы опциональных пакетов: ${avail[*]}"
             fi
         fi
     fi
@@ -1028,19 +1066,21 @@ install_aur_pkg() {
     local mode="$1" # required | optional
     shift
     local pkgs=("$@")
-    ensure_resolv_conf
-    local env_prefix=""
+    local env_prefix="GIT_HTTP_LOW_SPEED_LIMIT=1024 GIT_HTTP_LOW_SPEED_TIME=60 "
     if [[ "${HW_RAM_MB:-8192}" -lt 6000 ]]; then
-        env_prefix="CARGO_BUILD_JOBS=1 "
+        env_prefix+="CARGO_BUILD_JOBS=1 "
     fi
     local cmd="${env_prefix}yay -S --noconfirm --needed --answerclean None --answerdiff None --answeredit None --answerupgrade None"
-    if su - "$USERNAME" -c "$cmd ${pkgs[*]}"; then
-        return 0
-    fi
-    warn "Повтор установки AUR пакета(ов): ${pkgs[*]}"
-    if su - "$USERNAME" -c "$cmd ${pkgs[*]}"; then
-        return 0
-    fi
+    local attempt
+    for attempt in 1 2 3; do
+        ensure_resolv_conf
+        if su - "$USERNAME" -c "$cmd ${pkgs[*]}"; then
+            return 0
+        fi
+        warn "Сбой/таймаут AUR (попытка ${attempt}/3) для: ${pkgs[*]} — обновляем зеркала и повторяем..."
+        rotate_mirror_and_refresh
+        sleep 3
+    done
     if [[ "$mode" == "required" ]]; then
         die_with_msg "Не удалось установить обязательные AUR-пакеты: ${pkgs[*]}"
     else
@@ -1747,6 +1787,7 @@ phase_chroot() {
 
     ensure_resolv_conf
     configure_pacman_conf /etc/pacman.conf
+    configure_makepkg_timeouts /etc/makepkg.conf
 
     probe_hardware
     save_hw_profile
@@ -1825,7 +1866,7 @@ EOF
         local clone_ok=0 attempt
         for attempt in 1 2 3; do
             ensure_resolv_conf
-            if su - "$USERNAME" -c "git clone '$DOTFILES_REPO' '$DOTFILES_DIR'"; then
+            if su - "$USERNAME" -c "GIT_HTTP_LOW_SPEED_LIMIT=1024 GIT_HTTP_LOW_SPEED_TIME=60 git clone '$DOTFILES_REPO' '$DOTFILES_DIR'"; then
                 clone_ok=1
                 break
             fi
