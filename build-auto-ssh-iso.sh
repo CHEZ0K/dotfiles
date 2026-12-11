@@ -192,6 +192,7 @@ for item in install-arch.sh install.sh README.md; do
     fi
 done
 ln -sf /root/dotfiles/install-arch.sh "${ROOT}/root/install-arch.sh"
+grep -q "KEEP_INSTALLER_SUDO" "${ROOT}/root/.bash_profile" 2>/dev/null || echo "export KEEP_INSTALLER_SUDO=1" >> "${ROOT}/root/.bash_profile"
 chown -R root:root "${ROOT}/root/dotfiles" 2>/dev/null || true
 
 # 6. Пересобираем airootfs.sfs и ISO с сохранением всех загрузочных структур
