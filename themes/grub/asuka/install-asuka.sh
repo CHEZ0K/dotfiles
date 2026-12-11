@@ -10,7 +10,7 @@ check_grub_gfx_support() {
     vendor=$(cat /sys/class/dmi/id/bios_vendor 2>/dev/null || true)
     ver=$(cat /sys/class/dmi/id/bios_version 2>/dev/null || true)
     year=$(cat /sys/class/dmi/id/bios_date 2>/dev/null | awk -F/ '{print $NF}')
-    if [[ "$vendor" == *"Insyde"* ]] && [[ "$ver" == 78CN* || ( "$year" =~ ^[0-9]{4}$ && "$year" -lt 2015 ) ]]; then
+    if [[ "$ver" == 78CN* ]] || { [[ "$vendor" == *"Insyde"* || "$vendor" == *"LENOVO"* ]] && [[ "$year" =~ ^[0-9]{4}$ && "$year" -lt 2015 ]]; }; then
         return 1
     fi
     return 0

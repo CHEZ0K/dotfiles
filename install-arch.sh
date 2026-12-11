@@ -1158,7 +1158,7 @@ install_grub_and_theme() {
     bios_vendor=$(cat /sys/class/dmi/id/bios_vendor 2>/dev/null || true)
     bios_ver=$(cat /sys/class/dmi/id/bios_version 2>/dev/null || true)
     bios_year=$(cat /sys/class/dmi/id/bios_date 2>/dev/null | awk -F/ '{print $NF}')
-    if [[ "$bios_vendor" == *"Insyde"* ]] && [[ "$bios_ver" == 78CN* || ( "$bios_year" =~ ^[0-9]{4}$ && "$bios_year" -lt 2015 ) ]]; then
+    if [[ "$bios_ver" == 78CN* ]] || { [[ "$bios_vendor" == *"Insyde"* || "$bios_vendor" == *"LENOVO"* ]] && [[ "$bios_year" =~ ^[0-9]{4}$ && "$bios_year" -lt 2015 ]]; }; then
         grub_gfx_ok=0
         warn "Обнаружен старый InsydeH2O UEFI (${bios_ver:-$bios_year}) с известным багом gfxterm — включаю текстовый GRUB."
     fi
