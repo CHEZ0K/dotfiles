@@ -184,7 +184,7 @@ Item {
 
                 onSourceChanged: {
                     if (source && source.toString().length > 0) {
-                        backgroundVideo.play();
+                        Qt.callLater(backgroundVideo.play);
                     }
                 }
                 onErrorOccurred: function (error) {
@@ -205,6 +205,7 @@ Item {
         MultiEffect {
             // Background effects
             id: backgroundEffect
+            visible: blurMax > 0
             source: backgroundImage
             anchors.fill: parent
             blurEnabled: backgroundImage.visible && blurMax > 0

@@ -314,7 +314,7 @@ probe_hardware() {
             HW_SUPPORTS_BLUR=1
             HW_SUPPORTS_VAAPI=1
             HW_SUPPORTS_VRR=0
-            HW_SUPPORTS_WESTON=0
+            HW_SUPPORTS_WESTON=1
         else
             HW_GPU_STACK="intel_modern"
             HW_SUPPORTS_BLUR=1
@@ -1154,10 +1154,19 @@ install_grub_and_theme() {
     # Определяем: включать графическую тему Asuka или безопасный текст
     local use_asuka=0
     local src_theme="${DOTFILES_DIR}/themes/grub/asuka"
+    local bios_vendor bios_ver bios_year grub_gfx_ok=1
+    bios_vendor=$(cat /sys/class/dmi/id/bios_vendor 2>/dev/null || true)
+    bios_ver=$(cat /sys/class/dmi/id/bios_version 2>/dev/null || true)
+    bios_year=$(cat /sys/class/dmi/id/bios_date 2>/dev/null | awk -F/ '{print $NF}')
+    if [[ "$bios_vendor" == *"Insyde"* ]] && [[ "$bios_ver" == 78CN* || ( "$bios_year" =~ ^[0-9]{4}$ && "$bios_year" -lt 2015 ) ]]; then
+        grub_gfx_ok=0
+        warn "Обнаружен старый InsydeH2O UEFI (${bios_ver:-$bios_year}) с известным багом gfxterm — включаю текстовый GRUB."
+    fi
+
     if [[ "$GRUB_THEME_MODE" == "asuka" ]]; then
         [[ -d "$src_theme" ]] && use_asuka=1
     elif [[ "$GRUB_THEME_MODE" == "auto" ]]; then
-        if [[ -d "$src_theme" && "$HW_GPU_STACK" != "vm" ]]; then
+        if [[ -d "$src_theme" && "$HW_GPU_STACK" != "vm" && "$grub_gfx_ok" -eq 1 ]]; then
             use_asuka=1
         fi
     fi
@@ -1169,13 +1178,96 @@ install_grub_and_theme() {
         rm -f "$dst_theme/install-asuka.sh"
         [[ -f "$dst_theme/icons/archlinux.png" && ! -f "$dst_theme/icons/cachyos.png" ]] && cp "$dst_theme/icons/archlinux.png" "$dst_theme/icons/cachyos.png"
 
-        if [[ -f "$dst_theme/theme.txt" ]]; then
-            sed -i 's/^terminal-box:/#terminal-box:/; s/Terminus/JetBrains Mono/g' "$dst_theme/theme.txt" 2>/dev/null || true
-        fi
+        # Динамическое масштабирование Asuka под любое разрешение + PNG24/PNG32 без colormap
+        python3 - "$dst_theme" "$HW_PHYS_RES" <<'PY' || true
+import os, sys, subprocess
 
-        if command -v magick &>/dev/null && [[ -f "$dst_theme/background.png" ]]; then
-            magick "$dst_theme/background.png" -resize "${HW_PHYS_RES}^" -gravity center -extent "${HW_PHYS_RES}" "$dst_theme/background.png" 2>/dev/null || true
-        fi
+dst = sys.argv[1]
+w, h = map(int, sys.argv[2].split("x"))
+scale = min(w / 1920.0, h / 1080.0)
+
+has_magick = subprocess.run(["which", "magick"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
+logo_w, logo_h = max(200, round(800 * scale)), max(80, round(314 * scale))
+info_w, info_h = max(160, round(480 * scale)), max(16, round(42 * scale))
+sel_h = max(20, round(36 * scale))
+
+if has_magick:
+    bg = os.path.join(dst, "background.png")
+    if os.path.exists(bg):
+        subprocess.run(["magick", bg, "-resize", f"{w}x{h}^", "-gravity", "center", "-extent", f"{w}x{h}", "-alpha", "off", f"PNG24:{bg}"], check=False)
+    for name, tw, th in (("logo.png", logo_w, logo_h), ("info.png", info_w, info_h)):
+        p = os.path.join(dst, name)
+        if os.path.exists(p):
+            subprocess.run(["magick", p, "-resize", f"{tw}x{th}!", f"PNG32:{p}"], check=False)
+    for s in ("select_c.png", "select_e.png", "select_w.png"):
+        sp = os.path.join(dst, s)
+        if os.path.exists(sp):
+            subprocess.run(["magick", sp, "-resize", f"x{sel_h}", f"PNG32:{sp}"], check=False)
+
+info_off = max(40, round(80 * scale))
+icon_sz = max(16, round(32 * scale))
+item_sp = max(4, round(10 * scale))
+icon_sp = max(8, round(20 * scale))
+font_sz = 20 if h >= 1000 else 14
+
+theme_txt = f"""# GRUB2 gfxmenu Linux theme (dynamic {w}x{h})
+title-text: ""
+desktop-image: "background.png"
+desktop-color: "#1c1f24"
+terminal-font: "JetBrains Mono Regular 14"
+terminal-left: "0"
+terminal-top: "0"
+terminal-width: "100%"
+terminal-height: "100%"
+terminal-border: "0"
+
++ boot_menu {{
+  left = 8%
+  top = 30%
+  width = 42%
+  height = 42%
+  item_font = "JetBrains Mono Regular {font_sz}"
+  item_color = "#f61000"
+  selected_item_color = "#b81004"
+  icon_width = {icon_sz}
+  icon_height = {icon_sz}
+  item_icon_space = {icon_sp}
+  item_height = {sel_h}
+  item_padding = 4
+  item_spacing = {item_sp}
+  selected_item_pixmap_style = "select_*.png"
+}}
+
++ image {{
+  top = 0%
+  left = 25%
+  width = {logo_w}
+  height = {logo_h}
+  file = "logo.png"
+}}
+
++ image {{
+  top = 100%-{info_off}
+  left = 30%
+  width = {info_w}
+  height = {info_h}
+  file = "info.png"
+}}
+
++ label {{
+  top = 82%
+  left = 10%
+  width = 36%
+  align = "center"
+  id = "__timeout__"
+  text = "Booting in %d seconds"
+  color = "#f61000"
+  font = "JetBrains Mono Regular 14"
+}}
+"""
+with open(os.path.join(dst, "theme.txt"), "w") as f:
+    f.write(theme_txt)
+PY
 
         [[ -f /usr/share/grub/unicode.pf2 ]] && cp /usr/share/grub/unicode.pf2 /boot/grub/fonts/unicode.pf2
         if [[ "$HW_BOOT_MODE" == "uefi" ]]; then
@@ -1186,7 +1278,7 @@ install_grub_and_theme() {
             done
         fi
 
-        # Без all_video и без принудительного 1920x1080 на чужом экране — именно это вызывало чёрный экран GRUB!
+        # Без all_video и без принудительного 1920x1080 на чужом экране
         cat > /etc/default/grub <<EOF
 GRUB_DEFAULT=0
 GRUB_TIMEOUT=5
@@ -1195,7 +1287,8 @@ GRUB_CMDLINE_LINUX_DEFAULT="loglevel=3${extra_cmdline}"
 GRUB_CMDLINE_LINUX=""
 GRUB_PRELOAD_MODULES="part_gpt part_msdos"
 GRUB_TIMEOUT_STYLE=menu
-GRUB_GFXMODE="${HW_PHYS_RES},1024x768,auto"
+GRUB_TERMINAL_OUTPUT=gfxterm
+GRUB_GFXMODE="${HW_PHYS_RES}x32,${HW_PHYS_RES},auto"
 GRUB_GFXPAYLOAD_LINUX=keep
 GRUB_DISABLE_RECOVERY=true
 GRUB_DISABLE_OS_PROBER=true
@@ -1292,6 +1385,13 @@ EOF
         display_srv="wayland"
     fi
 
+    local greeter_env="QML2_IMPORT_PATH=/usr/share/sddm/themes/silent/components/,QT_IM_MODULE=qtvirtualkeyboard,QT_MEDIA_BACKEND=ffmpeg"
+    case "$HW_GPU_STACK" in
+        amd) greeter_env+=",LIBVA_DRIVER_NAME=radeonsi" ;;
+        intel_modern|hybrid_intel_nvidia_open) greeter_env+=",LIBVA_DRIVER_NAME=iHD" ;;
+        intel_legacy|hybrid_intel_nvidia_legacy) greeter_env+=",LIBVA_DRIVER_NAME=i965" ;;
+    esac
+
     cat > /etc/sddm.conf.d/default.conf <<EOF
 [Theme]
 Current=silent
@@ -1300,7 +1400,7 @@ CursorTheme=Furina
 [General]
 DisplayServer=${display_srv}
 InputMethod=qtvirtualkeyboard
-GreeterEnvironment=QML2_IMPORT_PATH=/usr/share/sddm/themes/silent/components/,QT_IM_MODULE=qtvirtualkeyboard
+GreeterEnvironment=${greeter_env}
 
 [Wayland]
 CompositorCommand=weston --shell=kiosk
@@ -1328,7 +1428,7 @@ adapt_configs_for_hardware() {
     xway_bin="$(command -v xwayland-satellite 2>/dev/null || echo "/usr/bin/xwayland-satellite")"
 
     python3 - "$thome" "$USERNAME" "$vibepanel_bin" "$xway_bin" <<'PYEOF'
-import os, re, sys, json
+import os, re, sys, json, subprocess
 from pathlib import Path
 
 thome = Path(sys.argv[1])
@@ -1482,23 +1582,26 @@ for vscr in (cfg / "swaylock/bg.sh", cfg / "niri/scripts/restore-wallpaper.sh", 
         t = vscr.read_text(encoding="utf-8")
         if not vaapi_ok:
             t = t.replace("hwdec=vaapi", "hwdec=no").replace("hwdec=auto", "hwdec=no")
+        if gpu_stack == "intel_legacy":
+            t = t.replace("mpvpaper -p -f -a MAX ", "mpvpaper -f ").replace("mpvpaper -p -a MAX ", "mpvpaper ")
         if vscr.name == "wallpaper-selector.sh":
             t = re.sub(r'TARGET_RES="\$\{TARGET_RES:-[^"]+\}"', f'TARGET_RES="${{TARGET_RES:-{log_w}x{log_h}}}"', t)
         if vscr.name in ("wallpaper-selector.sh", "restore-wallpaper.sh"):
             t = t.replace("echo 'eDP-1'", f"echo '{conn}'").replace(":-eDP-1", f":-{conn}")
         vscr.write_text(t, encoding="utf-8")
 
-# 6. Adapt fastfetch path & dynamic sixel sizing on smaller screens
+# 6. Adapt fastfetch path & dynamic sixel sizing on smaller screens (keep type=raw + ritsu.sixel)
 ff_conf = cfg / "fastfetch/config.jsonc"
 if ff_conf.exists():
     try:
         ff_data = json.loads(ff_conf.read_text(encoding="utf-8"))
-        if int(os.environ.get("HW_PHYS_W", "1920")) < 1920 and (cfg / "fastfetch/ritsu.jpg").exists():
-            ff_data.setdefault("logo", {})["type"] = "sixel"
-            ff_data["logo"]["source"] = str(thome / ".config/fastfetch/ritsu.jpg")
-            ff_data["logo"]["width"] = 20
-            ff_data["logo"]["height"] = 11
-        elif "logo" in ff_data and "source" in ff_data["logo"]:
+        ritsu_jpg = cfg / "fastfetch/ritsu.jpg"
+        ritsu_sixel = cfg / "fastfetch/ritsu.sixel"
+        if int(os.environ.get("HW_PHYS_W", "1920")) < 1920 and ritsu_jpg.exists():
+            rw = max(120, round(173 * log_w / 1366))
+            rh = max(170, round(245 * log_h / 768))
+            subprocess.run(["magick", str(ritsu_jpg), "-resize", f"{rw}x{rh}", f"sixel:{ritsu_sixel}"], check=False)
+        if "logo" in ff_data and "source" in ff_data["logo"]:
             ff_data["logo"]["source"] = ff_data["logo"]["source"].replace("/home/chezok", str(thome))
         ff_conf.write_text(json.dumps(ff_data, indent=2) + "\n", encoding="utf-8")
     except Exception:

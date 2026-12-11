@@ -27,7 +27,7 @@ input {
 output "eDP-1" {
     mode "1920x1080@60.003"
     scale 1.5
-    backdrop-color "#070D15"
+    backdrop-color "#231316"
     variable-refresh-rate on-demand=true
 
     hot-corners {
@@ -62,10 +62,10 @@ cursor {
 
 // ==================== РАЗМЫТИЕ (BLUR) ====================
 blur {
-    passes 1
-    offset 1.0
-    noise 0.01
-    saturation 1.1
+    passes 2
+    offset 3.2
+    noise 0.03
+    saturation 1.25
 }
 
 // ==================== РАЗМЕТКА И ГЕОМЕТРИЯ (LAYOUT) ====================
@@ -75,7 +75,9 @@ layout {
     default-column-display "normal"
 
     focus-ring {
-        off
+        width 1.5
+        active-gradient from="#927E81ee" to="#BAA393ee" angle=45
+        inactive-color "#00000000"
     }
 
     border {
@@ -208,6 +210,17 @@ window-rule {
 // Размытие фона для Zen Browser
 window-rule {
     match app-id="zen"
+    background-effect {
+        blur true
+    }
+}
+
+// Лёгкое затухание и матовое стекло для неактивных окон
+window-rule {
+    match is-focused=false
+    exclude app-id="cavaunderbar"
+    exclude title="^Picture-in-Picture$"
+    opacity 0.89
     background-effect {
         blur true
     }
@@ -438,4 +451,3 @@ binds {
 switch-events {
     lid-close { spawn "systemctl" "suspend"; }
 }
-

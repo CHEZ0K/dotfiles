@@ -16,9 +16,9 @@ orientation = top
 channels = stereo
 [color]
 gradient = 1
-gradient_color_1 = '#425657'
-gradient_color_2 = '#415D66'
-gradient_color_3 = '#4C6E73'
-gradient_color_4 = '#507376'
-gradient_color_5 = '#517477'
-gradient_color_6 = '#a0b1b3'
+gradient_color_1 = '#C9A779'
+gradient_color_2 = '#927E81'
+gradient_color_3 = '#B19688'
+gradient_color_4 = '#BAA393'
+gradient_color_5 = '#C8AD9A'
+gradient_color_6 = '#eae3dd'

@@ -346,7 +346,7 @@ set_video_wallpaper() {
     ln -sf "$preview_img" "$HOME/.cache/current_wallpaper.jpg"
   fi
 
-  setsid mpvpaper -f -o "$MPV_OPT_FLAGS" "$DISPLAY_NAME" "$opt_video" >/dev/null 2>&1 &
+  setsid mpvpaper -f -p -a MAX -o "$MPV_OPT_FLAGS" "$DISPLAY_NAME" "$opt_video" >/dev/null 2>&1 &
   sleep 0.2
   log "✓ Optimized 720p VA-API video wallpaper applied: $(basename "$opt_video")"
 }

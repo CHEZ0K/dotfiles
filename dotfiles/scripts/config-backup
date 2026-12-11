@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+# Auto-backup important configs with timestamps
+# Runs every 30 minutes via systemd timer
+
+BACKUP_DIR="$HOME/.config-backups"
+DATE=$(date +%Y-%m-%d_%H-%M-%S)
+SLOT_DIR="$BACKUP_DIR/$DATE"
+
+# Keep only last 20 backups
+mkdir -p "$BACKUP_DIR"
+
+# List of files/dirs to backup
+TARGETS=(
+    "$HOME/.config/niri/config.kdl"
+    "$HOME/.config/hypr/hyprlock.conf"
+    "$HOME/.config/waybar/config.jsonc"
+    "$HOME/.config/waybar/style.css"
+    "$HOME/.config/foot/foot.ini"
+    "$HOME/.config/rofi/config.rasi"
+    "$HOME/.config/rofi/theme.rasi"
+    "$HOME/.config/cava/config"
+    "$HOME/.config/swaylock/config"
+    "$HOME/.config/swaylock/bg.sh"
+    "$HOME/.local/bin/lock"
+    "$HOME/.config/niri/scripts/wallpaper-color-watcher.sh"
+)
+
+mkdir -p "$SLOT_DIR"
+copied=0
+for f in "${TARGETS[@]}"; do
+    if [[ -f "$f" && -s "$f" ]]; then
+        dest="$SLOT_DIR${f#$HOME}"
+        mkdir -p "$(dirname "$dest")"
+        cp "$f" "$dest"
+        ((copied++))
+    fi
+done
+
+# Prune old backups, keep last 20
+ls -1dt "$BACKUP_DIR"/20* 2>/dev/null | tail -n +21 | xargs rm -rf 2>/dev/null
+
+echo "[$DATE] Backed up $copied files to $SLOT_DIR"
