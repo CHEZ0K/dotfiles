@@ -1028,7 +1028,7 @@ install_desktop_packages() {
         "${dm_comp[@]}" \
         bluez bluez-utils power-profiles-daemon pavucontrol \
         xdg-desktop-portal-gtk xdg-desktop-portal-gnome \
-        cliphist awww mpvpaper swaybg wlsunset gammastep slurp \
+        cliphist awww mpvpaper swaybg swayidle wlsunset gammastep slurp \
         ntfs-3g dosfstools exfatprogs 7zip libnotify brightnessctl playerctl \
         imagemagick matugen aria2 unzip \
         fastfetch cava btop htop nvtop cmatrix genact tty-clock mpv ffmpeg \
