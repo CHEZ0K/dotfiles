@@ -5,7 +5,7 @@ ov.res_x = 1920
 ov.res_y = 1080
 
 local function update_clock()
-    local time_str = os.date("%I:%M")
+    local time_str = os.date("%H:%M")
     local date_str = os.date("%A, %B %d")
     
     local ass = "{\\an5\\pos(960,370)\\fnSF Pro Display\\fs38\\b1\\c&Hfacfc0&}" .. date_str .. "\n" ..
