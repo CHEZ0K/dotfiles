@@ -177,6 +177,7 @@ spawn-at-startup "/home/chezok/.config/niri/scripts/wallpaper-color-watcher.sh"
 spawn-at-startup "wl-paste" "--type" "text" "--watch" "cliphist" "store"
 spawn-at-startup "wl-paste" "--type" "image" "--watch" "cliphist" "store"
 spawn-at-startup "swayidle" "-w" "before-sleep" "/home/chezok/.local/bin/lock -f"
+spawn-at-startup "/home/chezok/.local/bin/niri-eco-daemon"
 // Отключаем клиентские заголовки/декорации (titlebars) у всех окон
 prefer-no-csd
 
