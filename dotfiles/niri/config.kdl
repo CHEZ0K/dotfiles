@@ -169,7 +169,8 @@ animations {
 
 // ==================== АВТОЗАПУСК (AUTOSTART) ====================
 // spawn-at-startup "waybar"
-spawn-at-startup "/home/chezok/.local/bin/vibepanel"
+// spawn-at-startup "/home/chezok/.local/bin/vibepanel"
+spawn-at-startup "/home/chezok/.local/bin/vibebar"
 spawn-at-startup "/home/chezok/.config/niri/scripts/restore-wallpaper.sh"
 spawn-at-startup "cava-daemon"
 // spawn-at-startup "/home/chezok/.local/bin/custom-sidebar" "--daemon"

@@ -35,7 +35,7 @@ right = [
 popover_background_opacity = 0.45
 
 [widgets.custom-headset]
-exec = "/home/chezok/.local/bin/headset-battery.py"
+exec = "/home/chezok/.local/bin/headset-battery"
 template = "{output}"
 interval = 5
 tooltip = "Headset Battery"

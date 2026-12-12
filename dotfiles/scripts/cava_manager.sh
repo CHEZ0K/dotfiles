@@ -54,8 +54,8 @@ run_cava() {
             cava -p /home/chezok/.config/cava/config_underbar </dev/null >/dev/null 2>&1 &
 
     if [[ -n "$NIRI_SOCKET" || "${XDG_CURRENT_DESKTOP,,}" == *"niri"* ]]; then
-        if ! pgrep -f "cava_niri_sync.py" >/dev/null; then
-            nohup python3 /home/chezok/.local/bin/cava_niri_sync.py </dev/null >/dev/null 2>&1 &
+        if ! pgrep -x "cava-niri-sync" >/dev/null; then
+            nohup /home/chezok/.local/bin/cava-niri-sync </dev/null >/dev/null 2>&1 &
         fi
     fi
 }
@@ -135,7 +135,7 @@ daemon_tick() {
 }
 
 if [[ -n "$NIRI_SOCKET" || "${XDG_CURRENT_DESKTOP,,}" == *"niri"* ]]; then
-    exec python3 /home/chezok/.local/bin/cava_niri_sync.py
+    exec /home/chezok/.local/bin/cava-niri-sync
 fi
 
 exec 9>"$LOCK_FILE"
